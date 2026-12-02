@@ -72,7 +72,8 @@ services:
       KC_METRICS_ENABLED: "true"
       KC_LOG_LEVEL: INFO
     ports:
-      - "127.0.0.1:8081:8080"
+      # 8082, а не 8081: на сервере 8081 занят другим сервисом
+      - "127.0.0.1:8082:8080"
     volumes:
       - ./keycloak/tidi-realm.json:/opt/keycloak/data/import/tidi-realm.json:ro
 

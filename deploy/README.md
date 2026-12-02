@@ -26,7 +26,7 @@ docker compose ps
 |---|---|---|---|
 | Postgres | `127.0.0.1:5433` | 5432 | общий для агентов + keycloak |
 | Qdrant | `127.0.0.1:6336` | 6333 | общий для epoz + tech_rag |
-| Keycloak | `127.0.0.1:8081` | 8080 | путь `/auth`, наружу через nginx |
+| Keycloak | `127.0.0.1:8082` | 8080 | путь `/auth`, наружу через nginx |
 
 ## Агент → база / Qdrant
 
@@ -54,7 +54,7 @@ docker compose ps
 
 Realm и пользователи — [keycloak/README.md](keycloak/README.md). Кратко:
 
-- админ-консоль: `http://127.0.0.1:8081/auth/admin/`;
+- админ-консоль: `http://127.0.0.1:8082/auth/admin/`;
 - OIDC authority наружу: `http://<PUBLIC_IP>:8005/auth/realms/tidi`.
 
 ## Остановка и данные

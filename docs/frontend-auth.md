@@ -51,7 +51,7 @@ JWT по Authorization Code + PKCE и дальше ходит с ним в maste
 |---|---|
 | Сайт | `http://localhost:3000` |
 | API master | `http://127.0.0.1:8111` (напрямую) или `http://127.0.0.1:8005/api` (через nginx) |
-| OIDC authority | `http://127.0.0.1:8081/auth/realms/tidi` |
+| OIDC authority | `http://127.0.0.1:8082/auth/realms/tidi` |
 | Redirect URI (web) | `http://localhost:3000/auth/callback` |
 
 ### 2.3. OIDC-эндпоинты
@@ -315,7 +315,7 @@ server {
 Всё на одном nginx-порту `8005`:
 
 - `/api/` → master `127.0.0.1:8111`;
-- `/auth/` → Keycloak `127.0.0.1:8081`;
+- `/auth/` → Keycloak `127.0.0.1:8082`;
 - `/` → SPA.
 
 ```nginx
@@ -349,7 +349,7 @@ server {
 
     location /auth/ {
         # БЕЗ слэша: сохраняем /auth/... (Keycloak работает с относительным путём)
-        proxy_pass http://127.0.0.1:8081;
+        proxy_pass http://127.0.0.1:8082;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -377,16 +377,16 @@ Issuer = `http://<ПУБЛИЧНЫЙ_IP>:8005/auth/realms/tidi`. В `.env` maste
 
 ```env
 KEYCLOAK_ISSUER=http://<ПУБЛИЧНЫЙ_IP>:8005/auth/realms/tidi
-KEYCLOAK_JWKS_URL=http://127.0.0.1:8081/auth/realms/tidi/protocol/openid-connect/certs
+KEYCLOAK_JWKS_URL=http://127.0.0.1:8082/auth/realms/tidi/protocol/openid-connect/certs
 ```
 
-> JWKS можно тянуть по внутреннему `127.0.0.1:8081`, но там тоже есть префикс
+> JWKS можно тянуть по внутреннему `127.0.0.1:8082`, но там тоже есть префикс
 > `/auth` из-за `KC_HTTP_RELATIVE_PATH`. `issuer` обязан быть публичным.
 
 ### 9.3. Чек-лист nginx
 
 - [ ] `/api/` → `http://127.0.0.1:8111/` **со слэшем** в `proxy_pass`.
-- [ ] `/auth/` → `http://127.0.0.1:8081` **без слэша** (путь сохраняется).
+- [ ] `/auth/` → `http://127.0.0.1:8082` **без слэша** (путь сохраняется).
 - [ ] `/auth/admin/` и `/api/admin/` наружу не отдаются.
 - [ ] `proxy_buffering off` на `/api/` (SSE).
 - [ ] `client_max_body_size` ≥ 100–200 МБ (документы/аудио).

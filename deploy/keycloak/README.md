@@ -2,7 +2,7 @@
 
 IdP для master-node. Keycloak запускается **общим** `docker-compose.yml` из
 [deploy/](../README.md) вместе с Postgres и Qdrant — отдельного compose для
-Keycloak больше нет. Сам Keycloak слушает `127.0.0.1:8081` с относительным
+Keycloak больше нет. Сам Keycloak слушает `127.0.0.1:8082` с относительным
 путём `/auth`; наружу его отдаёт nginx на порту `8005` по пути `/auth/`. TLS
 пока не используется.
 
@@ -18,7 +18,7 @@ docker compose up -d
 Readiness (realm уже импортирован и отдаёт discovery):
 
 ```bash
-curl -sf http://127.0.0.1:8081/auth/realms/tidi/.well-known/openid-configuration >/dev/null && echo UP
+curl -sf http://127.0.0.1:8082/auth/realms/tidi/.well-known/openid-configuration >/dev/null && echo UP
 ```
 
 (Health-эндпоинты `/health*` в Keycloak 26 висят на management-порту 9000
@@ -27,10 +27,10 @@ curl -sf http://127.0.0.1:8081/auth/realms/tidi/.well-known/openid-configuration
 
 Точки входа (напрямую, внутри контейнера):
 
-- админ-консоль: http://127.0.0.1:8081/auth/admin/
-- realm: http://127.0.0.1:8081/auth/realms/tidi
-- discovery (issuer): http://127.0.0.1:8081/auth/realms/tidi/.well-known/openid-configuration
-- JWKS для master: http://127.0.0.1:8081/auth/realms/tidi/protocol/openid-connect/certs
+- админ-консоль: http://127.0.0.1:8082/auth/admin/
+- realm: http://127.0.0.1:8082/auth/realms/tidi
+- discovery (issuer): http://127.0.0.1:8082/auth/realms/tidi/.well-known/openid-configuration
+- JWKS для master: http://127.0.0.1:8082/auth/realms/tidi/protocol/openid-connect/certs
 
 Наружу (через nginx на белом IP):
 
@@ -106,7 +106,7 @@ SPA они не нужны и небезопасны.
 ```env
 AUTH_MODE=keycloak
 KEYCLOAK_ISSUER=http://<PUBLIC_IP>:8005/auth/realms/tidi
-KEYCLOAK_JWKS_URL=http://127.0.0.1:8081/auth/realms/tidi/protocol/openid-connect/certs
+KEYCLOAK_JWKS_URL=http://127.0.0.1:8082/auth/realms/tidi/protocol/openid-connect/certs
 KEYCLOAK_AUDIENCE=master-node
 KEYCLOAK_CLIENT_ID=master-node
 ADMIN_ROLE=platform-admin
@@ -114,7 +114,7 @@ ADMIN_ROLE=platform-admin
 
 `KEYCLOAK_ISSUER` обязан совпадать с `iss` в токене, т.е. с публичным URL
 Keycloak (`http://<PUBLIC_IP>:8005/auth/realms/tidi`). JWKS master может тянуть
-по внутреннему адресу `127.0.0.1:8081` — важно, что там тоже есть префикс
+по внутреннему адресу `127.0.0.1:8082` — важно, что там тоже есть префикс
 `/auth` из-за `KC_HTTP_RELATIVE_PATH`.
 
 ## Остановка и данные

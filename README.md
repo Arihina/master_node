@@ -752,8 +752,8 @@ EMBEDD_DEVICE=cpu
 # --- аутентификация пользователя (Keycloak) ---
 AUTH_MODE=keycloak
 # локально Keycloak доступен напрямую; на сервере issuer публичный (через nginx)
-KEYCLOAK_ISSUER=http://127.0.0.1:8081/auth/realms/tidi
-KEYCLOAK_JWKS_URL=http://127.0.0.1:8081/auth/realms/tidi/protocol/openid-connect/certs
+KEYCLOAK_ISSUER=http://127.0.0.1:8082/auth/realms/tidi
+KEYCLOAK_JWKS_URL=http://127.0.0.1:8082/auth/realms/tidi/protocol/openid-connect/certs
 KEYCLOAK_AUDIENCE=master-node
 KEYCLOAK_CLIENT_ID=master-node
 ADMIN_ROLE=platform-admin
@@ -809,7 +809,7 @@ auto-роутинге: старт и `/v1/models` не занимают VRAM. П
 - Keycloak Admin Console → Clients → `master-node` → Client scopes → Evaluate →
   **Generated access token** — быстрый способ для проверки.
 
-`{authority}` = `http://127.0.0.1:8081/auth/realms/tidi` локально (на сервере —
+`{authority}` = `http://127.0.0.1:8082/auth/realms/tidi` локально (на сервере —
 `http://<IP>:8005/auth/realms/tidi`).
 
 ### master

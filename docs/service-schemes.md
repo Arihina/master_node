@@ -22,7 +22,7 @@
     │  Authorization: Bearer <JWT>
     ▼
  nginx :8005
-    ├── /auth/ ──▶ Keycloak :8081 ──▶ Postgres (keycloak)
+    ├── /auth/ ──▶ Keycloak :8082 ──▶ Postgres (keycloak)
     └── /api/  ──▶ master :8000 (на сервере :8111)
                      │  X-Internal-Token (per-agent) + X-User-Id
                      ├──▶ epoz            :8001
@@ -239,7 +239,7 @@ RAG по общему техническому корпусу. **Read-only**: н
 | Сервис | Порт | БД | Хранилище/индекс |
 |---|---|---|---|
 | nginx | 8005 | — | — |
-| Keycloak | 8081 | Postgres/keycloak | realm `tidi` |
+| Keycloak | 8082 | Postgres/keycloak | realm `tidi` |
 | master | 8000 (сервер 8111) | — | `agents.yaml` |
 | epoz | 8001 | `5433/epoz_db` | Qdrant `6336/rag_docs_hybrid` |
 | chat | 8002 | `5434/chat_db` | — |
