@@ -44,6 +44,10 @@ curl -sf http://127.0.0.1:8081/auth/realms/tidi/.well-known/openid-configuration
 - клиент `master-node` (public, Authorization Code + PKCE, `S256`);
 - audience-mapper, добавляющий `master-node` в `aud` access-токена;
 - realm-роли `platform-user` и `platform-admin`;
+- `"defaultRoles": ["platform-user"]` — дефолтная роль `default-roles-tidi`
+  дополняется `platform-user`, поэтому **каждый новый пользователь получает
+  её автоматически** (и при самостоятельной регистрации, и при создании
+  админом). `platform-admin` автоматически не выдаётся;
 - redirect URIs для web (`http://${PUBLIC_IP}:8005/auth/callback`) и mobile
   (`ru.tidi.assistant:/oauth2redirect`), web origin `http://${PUBLIC_IP}:8005`.
   `${PUBLIC_IP}` подставляется из env контейнера при импорте (значение из
@@ -54,6 +58,12 @@ curl -sf http://127.0.0.1:8081/auth/realms/tidi/.well-known/openid-configuration
 админ-консоль пользователи и роли не затрутся при рестарте. Чтобы
 пересоздать realm заново — `docker compose down -v` (удалит и БД).
 
+> На **уже развёрнутом** реалме `defaultRoles` из файла не применится —
+> импорт пропускается. Добавьте роль вручную: админ-консоль → Roles →
+> `default-roles-tidi` → **Associated roles** → Assign role →
+> `platform-user`; либо `kcadm.sh add-roles -r tidi --rname default-roles-tidi
+> --rolename platform-user`.
+
 ## Создание пользователей и ролей
 
 Админ-консоль → `tidi` → Users → Add user:
@@ -61,8 +71,8 @@ curl -sf http://127.0.0.1:8081/auth/realms/tidi/.well-known/openid-configuration
 1. Username/Email/First name; флажок "Email verified" при необходимости.
 2. Credentials → Set password (снять "Temporary", чтобы не было сброса при
    первом входе).
-3. Role mapping → Assign role → `platform-user` (обычным) и/или
-   `platform-admin` (администраторам).
+3. Роль `platform-user` назначать **не нужно** — она приходит из дефолтной
+   роли. Для администратора: Role mapping → Assign role → `platform-admin`.
 
 Сам master различает:
 

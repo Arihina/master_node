@@ -36,13 +36,17 @@
 ```
 
 Мастер — единственная точка входа. Агенты сидят на localhost и доверяют
-заголовку `X-User-Id`, который проставляет мастер (на текущем этапе — берётся
-из заголовка клиента).
+заголовку `X-User-Id`, который проставляет мастер: он берётся из `sub`
+проверенного JWT, а не из заголовка клиента (клиентский `X-User-Id`
+игнорируется).
 
 Реестр агентов — не константа в коде: он лежит в `agents.yaml` и правится
 через `/admin/agents` на живом сервисе. `registry_service` применяет каждое
 изменение атомарно сразу к трём состояниям — словарю агентов, индексу
 эмбеддингов и кэшу адаптеров, — см. [Реестр агентов](#реестр-агентов).
+
+Подробные схемы по каждому агенту (порты, зависимости, токены, хранилища) —
+[docs/service-schemes.md](docs/service-schemes.md).
 
 ## Роутинг
 
@@ -252,14 +256,15 @@ venv/bin/python eval_routing.py --device cpu # устройство эмбедд
 
 ## Эндпоинты мастера
 
-Все проксирующие эндпоинты требуют идентификатор пользователя и
-пробрасывают его агенту в `X-User-Id` без изменений. Принимается два
-способа передачи: заголовок `X-User-Id: <uuid>` (основной, приоритетный)
-и `Authorization: Bearer <uuid>` — второй нужен, чтобы официальный
-OpenAI SDK подключался одной сменой `base_url`, без
-`default_headers`. Ни того, ни другого — `401`. Статус-коды и тела ответов агента
-проходят насквозь (включая `204 No Content` и `404` на чужой ресурс) — мастер
-их не переинтерпретирует.
+Все проксирующие эндпоинты требуют аутентификации:
+`Authorization: Bearer <access_token>` (JWT от Keycloak). Master проверяет
+подпись, `iss`, `aud`, `exp`, `sub` и передаёт агенту `X-User-Id` = `sub`
+из токена. Клиентский `X-User-Id` **игнорируется**; он принимается только в
+режиме `AUTH_MODE=dev_header` для локальной разработки. Публичный без
+аутентификации — только `GET /v1/models`. Необязательный `X-Request-Id`
+позволяет связать запрос с логами master и агента. Статус-коды и тела
+ответов агента проходят насквозь (включая `204 No Content` и `404` на чужой
+ресурс) — мастер их не переинтерпретирует.
 
 ### Служебные
 
@@ -701,13 +706,16 @@ Keycloak — [deploy/keycloak/README.md](deploy/keycloak/README.md).
 ```bash
 pip install -r requirements.txt
 
-ollama pull gemma2:2b
+ollama pull qwen3:8b
 
 touch .env
 ```
-Пример заполнения `.env`
-```
+
+Пример заполнения `.env` (единый формат)
+
+```env
 # --- сеть мастера ---
+# на сервере порт другой — 8111 (см. ports.yaml)
 HOST=127.0.0.1
 PORT=8000
 TIMEOUT_KEEP_ALIVE=300
@@ -720,86 +728,53 @@ AGENT_MAX_KEEPALIVE=40
 
 # --- роутинг ---
 FALLBACK_AGENT=chat
-# пороги эмбеддинг-слоя; для e5-small держать 0.69/0.04
-ROUTING_THRESHOLD=0.69
-ROUTING_AMBIGUITY_DELTA=0.04
-# размер шорт-листа для LLM-роутера при fallback
-ROUTING_LLM_SHORTLIST=3
-# таймаут вызова LLM-роутера (Ollama), секунд
-ROUTER_LLM_TIMEOUT=5.0
-# макс. длина текста запроса в промпте LLM-роутера (защита от инъекций)
-ROUTER_LLM_MAX_QUERY_CHARS=1000
-# размер LRU-кэша решений авто-роутинга
-ROUTING_CACHE_SIZE=256
-# словарь-правило маршрутизации (опционально; пусто = выключен)
-#ROUTING_VOCAB_FILE=routing_vocab.json
-#ROUTING_VOCAB_AGENT_ID=epoz
-
-# --- реестр ---
-AGENTS_FILE=agents.yaml
-
-# --- внутренняя аутентификация master -> агент ---
-# dev: можно не задавать; prod: для каждого включённого агента нужен токен 32+ символа
-ENV=dev
-LOG_LEVEL=WARNING
-#AGENT_INTERNAL_TOKENS={"epoz":"<secret>","chat":"<secret>"}
-#AGENT_INTERNAL_TOKENS_FILE=/run/secrets/agent_internal_tokens.json
-
-# --- models ---
-OLLAMA_HOST=http://localhost:11434
-OLLAMA_MODEL=gemma2:2b
-EMBEDD_MODEL=intfloat/multilingual-e5-small
-# cpu | cuda | cuda:0 | mps (по умолчанию cpu)
-EMBEDD_DEVICE=cpu
-```
-или
-```
-# --- сеть мастера ---
-HOST=127.0.0.1
-PORT=8000
-TIMEOUT_KEEP_ALIVE=300
-
-# --- исходящие к contract-агентам ---
-AGENT_TIMEOUT=300
-AGENT_VERIFY_TLS=false
-AGENT_MAX_CONNECTIONS=200
-AGENT_MAX_KEEPALIVE=40
-
-# --- роутинг ---
-FALLBACK_AGENT=chat
-# пороги эмбеддинг-слоя; рекомендованные для bge-m3 (eval_routing.py)
+# пороги эмбеддинг-слоя, откалиброваны под BAAI/bge-m3 (eval_routing.py)
 ROUTING_LOW_THRESHOLD=0.30
 ROUTING_THRESHOLD=0.40
 ROUTING_AMBIGUITY_DELTA=0.04
-# размер шорт-листа для LLM-роутера при fallback
 ROUTING_LLM_SHORTLIST=3
-# таймаут вызова LLM-роутера (Ollama), секунд
 ROUTER_LLM_TIMEOUT=5.0
-# макс. длина текста запроса в промпте LLM-роутера (защита от инъекций)
 ROUTER_LLM_MAX_QUERY_CHARS=1000
-# размер LRU-кэша решений авто-роутинга
 ROUTING_CACHE_SIZE=256
-# словарь-правило маршрутизации (опционально; пусто = выключен)
-#ROUTING_VOCAB_FILE=routing_vocab.json
-#ROUTING_VOCAB_AGENT_ID=epoz
+ROUTING_VOCAB_FILE=routing_vocab.json
+ROUTING_VOCAB_AGENT_ID=epoz
 
 # --- реестр ---
 AGENTS_FILE=agents.yaml
 
-# --- внутренняя аутентификация master -> агент ---
-# dev: можно не задавать; prod: для каждого включённого агента нужен токен 32+ символа
-ENV=dev
-LOG_LEVEL=WARNING
-#AGENT_INTERNAL_TOKENS={"epoz":"<secret>","chat":"<secret>"}
-#AGENT_INTERNAL_TOKENS_FILE=/run/secrets/agent_internal_tokens.json
-
 # --- models ---
 OLLAMA_HOST=http://localhost:11434
-OLLAMA_MODEL=qwen3.6:35b
+OLLAMA_MODEL=qwen3:8b
 EMBEDD_MODEL=BAAI/bge-m3
-# cpu | cuda | cuda:0 | mps (по умолчанию cpu)
+# cpu | cuda | cuda:0 | mps; cpu не отбирает VRAM у Ollama
 EMBEDD_DEVICE=cpu
+
+# --- аутентификация пользователя (Keycloak) ---
+AUTH_MODE=keycloak
+# локально Keycloak доступен напрямую; на сервере issuer публичный (через nginx)
+KEYCLOAK_ISSUER=http://127.0.0.1:8081/auth/realms/tidi
+KEYCLOAK_JWKS_URL=http://127.0.0.1:8081/auth/realms/tidi/protocol/openid-connect/certs
+KEYCLOAK_AUDIENCE=master-node
+KEYCLOAK_CLIENT_ID=master-node
+ADMIN_ROLE=platform-admin
+
+# --- внутренняя аутентификация master -> агент ---
+# prod: fail-closed — у каждого включённого агента должен быть токен >= 32 символов
+ENV=dev
+LOG_LEVEL=INFO
+#AGENT_INTERNAL_TOKENS={"epoz":"<secret>","chat":"<secret>","tech_rag":"<secret>"}
+#AGENT_INTERNAL_TOKENS_FILE=/run/secrets/agent_internal_tokens.json
+
+# --- админский контур ingest (технический корпус, /admin/techdocs/*) ---
+INGEST_ADMIN_URL=http://127.0.0.1:8012
+# = INGEST_INTERNAL_ADMIN_TOKEN из ingest.env (операторский токен порта 8012)
+INGEST_ADMIN_TOKEN=<secret>
+INGEST_ADMIN_TIMEOUT=300
 ```
+
+Для локальной отладки без Keycloak: `AUTH_MODE=dev_header` и `X-User-Id: <uuid>`
+вместо `Authorization: Bearer`. Только для loopback, в прод не выкатывать.
+
 ```bash
 # запуск
 python main.py        # reload только при ENV=dev
@@ -817,61 +792,98 @@ auto-роутинге: старт и `/v1/models` не занимают VRAM. П
 каждый воркер держит свою копию — для 16-гигабайтной карты с Ollama держите
 `EMBEDD_DEVICE=cpu` (см. `guides/embedder-double-load-fix.md`).
 
+## Заголовки: что ждёт Keycloak и master
+
+### Keycloak
+
+| Запрос | Заголовки / тело |
+|---|---|
+| `POST {authority}/protocol/openid-connect/token` | `Content-Type: application/x-www-form-urlencoded`; тело: `grant_type=authorization_code` (+ `code`, `code_verifier`, `redirect_uri`, `client_id`) либо `grant_type=refresh_token` (+ `refresh_token`) |
+| `GET {authority}/protocol/openid-connect/userinfo` | `Authorization: Bearer <access_token>` |
+
+`grant_type=password` у клиента `master-node` выключен
+(`directAccessGrantsEnabled: false`), поэтому токен для curl берётся так:
+
+- dev-страница [deploy/keycloak/dev-login.html](deploy/keycloak/dev-login.html) —
+  Authorization Code + PKCE, показывает access token (только локальная отладка);
+- Keycloak Admin Console → Clients → `master-node` → Client scopes → Evaluate →
+  **Generated access token** — быстрый способ для проверки.
+
+`{authority}` = `http://127.0.0.1:8081/auth/realms/tidi` локально (на сервере —
+`http://<IP>:8005/auth/realms/tidi`).
+
+### master
+
+| Заголовок | Обязателен | Смысл |
+|---|---|---|
+| `Authorization: Bearer <access_token>` | да (кроме `GET /v1/models`) | JWT от Keycloak |
+| `Content-Type: application/json` | для `POST`/`PATCH` с телом | — |
+| `X-Request-Id` | нет | корреляция логов; master вернёт его в ответе |
+
+`X-User-Id` от клиента не принимается: `user_id` берётся из `sub`. Заголовок
+`X-User-Id` остаётся только во внутреннем контуре `master → агент` (его
+ставит master) и в `AUTH_MODE=dev_header`.
+
 ## Примеры запросов
 
 ```bash
-U=11111111-1111-1111-1111-111111111111
+# токен: dev-login или admin console (см. «Заголовки» выше)
+TOKEN='eyJhbGciOi...'
 
 # список доступных моделей (агентов)
 curl http://127.0.0.1:8000/v1/models
 
 # определить агента без реального вызова (debug)
 curl -X POST http://127.0.0.1:8000/route \
-  -H "Content-Type: application/json" \
+  -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" \
   -d '{"message": "как подать заявку на тендер по 223-фз"}'
 # {"agent": "epoz"}
 
 # авто-роутинг + генерация, стримом
 curl -N -X POST http://127.0.0.1:8000/v1/chat/completions \
-  -H "Content-Type: application/json" -H "X-User-Id: $U" \
+  -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" \
   -d '{"model": "auto", "stream": true, "messages": [{"role": "user", "content": "что такое ЕПоЗ"}]}'
 # в каждом chunk "model":"epoz" — это и есть выбор роутера, отдельно узнавать не нужно
 
 # прямой вызов конкретного агента, без роутинга
 curl -X POST http://127.0.0.1:8000/v1/chat/completions \
-  -H "Content-Type: application/json" -H "X-User-Id: $U" \
+  -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" \
   -d '{"model": "epoz", "messages": [{"role": "user", "content": "что такое ЕПоЗ"}]}'
 
 ID=chatcmpl-1e6b7ee7-d5bb-4f0a-8f9e-a06f19a8f3c2
 
 # фидбэк и источники — через generic proxy, {agent_id} = значению "model" из ответа
 curl -X POST http://127.0.0.1:8000/agents/epoz/v1/chat/completions/$ID/feedback \
-  -H "Content-Type: application/json" -H "X-User-Id: $U" -d '{"vote": 1}'
-curl http://127.0.0.1:8000/agents/epoz/v1/chat/completions/$ID/sources -H "X-User-Id: $U"
+  -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" -d '{"vote": 1}'
+curl http://127.0.0.1:8000/agents/epoz/v1/chat/completions/$ID/sources \
+  -H "Authorization: Bearer $TOKEN"
 
 # CRUD чатов — тоже generic proxy
 curl -X POST http://127.0.0.1:8000/agents/epoz/v1/platform/conversations \
-  -H "Content-Type: application/json" -H "X-User-Id: $U" -d '{"title": "Тестовый чат"}'
-curl http://127.0.0.1:8000/agents/epoz/v1/platform/conversations -H "X-User-Id: $U"
+  -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" \
+  -d '{"title": "Тестовый чат"}'
+curl http://127.0.0.1:8000/agents/epoz/v1/platform/conversations \
+  -H "Authorization: Bearer $TOKEN"
 
 # ============ форма Responses ============
 
 # авто-роутинг + генерация, стримом — тот же MasterRouter, что и у Chat Completions
 curl -N -X POST http://127.0.0.1:8000/v1/responses \
-  -H "Content-Type: application/json" -H "X-User-Id: $U" \
+  -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" \
   -d '{"model": "auto", "stream": true, "input": "что такое ЕПоЗ"}'
 
 # у агента без формы responses -> 400, без подмены формы
+# (rag_ingestion — сервис управления наборами, диалоговых форм у него нет)
 curl -X POST http://127.0.0.1:8000/v1/responses \
-  -H "Content-Type: application/json" -H "X-User-Id: $U" \
-  -d '{"model": "ocr", "input": "привет"}'
-# -> {"error": {"message": "Агент ocr не поддерживает форму Responses API", ...}}
+  -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" \
+  -d '{"model": "rag_ingestion", "input": "привет"}'
+# -> {"error": {"message": "Агент rag_ingestion не поддерживает форму Responses API", ...}}
 
 # вложение при auto — кандидаты сразу сужены до агентов, у которых в
 # capabilities есть "attachments" (document_chat и epoz); текст запроса
 # роутер получает уже внутри этого круга
 curl -X POST http://127.0.0.1:8000/v1/responses \
-  -H "Content-Type: application/json" -H "X-User-Id: $U" \
+  -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" \
   -d '{"model": "auto", "input": [{"role": "user", "content": [
         {"type": "input_text", "text": "какая сумма в накладной?"},
         {"type": "input_file", "file_id": "file-85b365de-..."}
@@ -879,25 +891,25 @@ curl -X POST http://127.0.0.1:8000/v1/responses \
 # в ответе "model":"document_chat" — выбор семантики внутри пары
 # document_chat/epoz, а не единственный агент с attachments+responses
 
-# OCR: файл-в/текст-из, напрямую по id (без диалога), поле файла — file
-curl -N -X POST http://127.0.0.1:8000/agents/ocr/ocr \
-  -H "X-User-Id: $U" \
-  -F "file=@scan.png"
-# data: {"token": "распознанный текст"}
-# data: [DONE]
 ```
+
 ### Управление реестром
+
+Все ручки требуют `Authorization: Bearer $TOKEN` и роль `platform-admin`.
+Через nginx (`/api/admin/`) они по умолчанию закрыты.
 
 ```bash
 # состояние реестра: файл, версия, состав индекса и кэша адаптеров
-curl -s http://127.0.0.1:8000/admin/registry | python -m json.tool
+curl -s -H "Authorization: Bearer $TOKEN" \
+  http://127.0.0.1:8000/admin/registry | python -m json.tool
 
 # весь реестр, включая выключенных агентов
-curl -s http://127.0.0.1:8000/admin/agents | python -m json.tool
+curl -s -H "Authorization: Bearer $TOKEN" \
+  http://127.0.0.1:8000/admin/agents | python -m json.tool
 
 # добавить агента — применяется сразу, рестарт не нужен
 curl -X POST http://127.0.0.1:8000/admin/agents \
-  -H "Content-Type: application/json" \
+  -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" \
   -d '{
     "id": "metrology",
     "name": "Метрология",
@@ -911,30 +923,36 @@ curl -X POST http://127.0.0.1:8000/admin/agents \
 # он уже в списке моделей и участвует в роутинге
 curl -s http://127.0.0.1:8000/v1/models | python -m json.tool
 curl -X POST http://127.0.0.1:8000/route \
-  -H "Content-Type: application/json" -d '{"message": "как поверить манометр"}'
+  -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" \
+  -d '{"message": "как поверить манометр"}'
 
 # правка описания -> пересчёт вектора, адаптер не трогается
 curl -X PATCH http://127.0.0.1:8000/admin/agents/metrology \
-  -H "Content-Type: application/json" \
+  -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" \
   -d '{"description": "Метрология, поверка и калибровка средств измерений"}'
 # "embeddings_recomputed": ["metrology"], "adapters_invalidated": []
 
 # смена url -> пересоздание адаптера, вектор не трогается
 curl -X PATCH http://127.0.0.1:8000/admin/agents/metrology \
-  -H "Content-Type: application/json" -d '{"url": "http://127.0.0.1:8010"}'
+  -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" \
+  -d '{"url": "http://127.0.0.1:8010"}'
 # "embeddings_recomputed": [], "adapters_invalidated": ["metrology"]
 
 # временно вывести агента из строя, не удаляя
 curl -X PATCH http://127.0.0.1:8000/admin/agents/metrology \
-  -H "Content-Type: application/json" -d '{"enabled": false}'
+  -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" \
+  -d '{"enabled": false}'
 
 # удалить
-curl -X DELETE http://127.0.0.1:8000/admin/agents/metrology
+curl -X DELETE -H "Authorization: Bearer $TOKEN" \
+  http://127.0.0.1:8000/admin/agents/metrology
 
 # перечитать agents.yaml с диска (файл приехал с деплоем мимо API)
-curl -X POST http://127.0.0.1:8000/admin/registry/reload
+curl -X POST -H "Authorization: Bearer $TOKEN" \
+  http://127.0.0.1:8000/admin/registry/reload
 
 # fallback-агента снести нельзя
-curl -X DELETE http://127.0.0.1:8000/admin/agents/chat
+curl -X DELETE -H "Authorization: Bearer $TOKEN" \
+  http://127.0.0.1:8000/admin/agents/chat
 # 409 {"error": {"message": "агент chat назначен fallback_agent — ...", ...}}
 ```

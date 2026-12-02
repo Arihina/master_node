@@ -43,8 +43,7 @@ JWT по Authorization Code + PKCE и дальше ходит с ним в maste
 | Mobile redirect URI | `ru.tidi.assistant:/oauth2redirect` |
 
 Эти же redirect URI / web origin зарегистрированы в клиенте `master-node`
-(в `tidi-realm.json` через `${PUBLIC_IP}`). Frontend-разработчики ничего не
-«выдумывают» — они обязаны использовать ровно эти строки.
+(в `tidi-realm.json` через `${PUBLIC_IP}`). Использовать ровно эти строки.
 
 ### 2.2. Локальная разработка
 
@@ -74,29 +73,37 @@ JWT по Authorization Code + PKCE и дальше ходит с ним в maste
 
 ## 3. Регистрация
 
-Сейчас в realm `registrationAllowed: false` — пользователей заводит админ.
-Если нужна самостоятельная регистрация:
+Сейчас в realm `tidi` **регистрация открыта** (`registrationAllowed: true`),
+**без подтверждения email** (`verifyEmail: false`) и без SMTP — это временный
+режим для пилота. email не проверяется. При этом `duplicateEmailsAllowed: false`
+(два аккаунта с одной почтой нельзя) и `editUsernameAllowed: false`.
 
-1. Realm `tidi` → **Realm settings** → **Login** → **User registration** → ON → Save.
-2. На странице логина Keycloak появится ссылка «Register».
-3. Настоятельно рекомендуется включить **Verify email** и настроить SMTP;
-   иначе кто угодно создаст аккаунт с произвольной почтой.
+Новый пользователь сразу `enabled` и может логиниться. `platform-user`
+выдаётся **автоматически**: он входит в дефолтную роль `default-roles-tidi`
+(`defaultRoles` в `tidi-realm.json`), которую получает каждый новый
+пользователь. `platform-admin` автоматически не выдаётся — только вручную
+(см. §8 и [docs/admin-api.md](admin-api.md)).
 
-Как открыть регистрацию из приложения напрямую (не через ссылку на логине):
-используйте `/protocol/openid-connect/registrations` с **теми же**
+Realm settings → **Login**:
+
+- **выключить регистрацию** — `User registration` → OFF → Save. Тогда
+  пользователей заводит только админ (Users → Add user);
+- **включить подтверждение email** — `Verify email` → ON плюс SMTP
+  (Realm settings → Email). Без SMTP подтверждение не заработает, и
+  `resetPasswordAllowed: true` («Забыли пароль?») тоже не отправит письмо;
+- `bruteForceProtected: true` уже включён — перебор паролей ограничен.
+
+Как открыть регистрацию из приложения (не через ссылку на странице логина):
+`GET {authority}/protocol/openid-connect/registrations` с **теми же**
 `client_id`, `response_type=code`, `scope`, `redirect_uri`, `state`,
-`code_challenge`, `code_challenge_method=S256`, что и при логине. Именно этот
-эндпоинт показывает hosted-страницу регистрации Keycloak.
+`code_challenge`, `code_challenge_method=S256`, что и при логине. Это hosted-
+страница Keycloak.
 
-После успешной регистрации:
+После регистрации:
 
-- если `Verify email` выключен — Keycloak может сразу залогинить и вернуть
-  `code` на `redirect_uri`;
-- если включён — пользователь сначала подтверждает почту, потом логинится.
-
-**Кастомную форму регистрации** (свой UI, а не страница Keycloak) делать не
-рекомендуем: для этого нужен backend-сервис с service account и ролью
-`manage-users`. Для пилота достаточно hosted-страницы Keycloak.
+- `Verify email` выключен (сейчас так) — Keycloak сразу возвращает `code` на
+  `redirect_uri`, дальше обычный обмен кода на токен;
+- `Verify email` включён — сначала подтверждение почты, потом логин.
 
 ---
 
@@ -116,114 +123,27 @@ JWT по Authorization Code + PKCE и дальше ходит с ним в maste
 7. Получить `access_token`, `refresh_token`, `id_token`, `expires_in`.
 8. В API ходить с `Authorization: Bearer <access_token>`.
 
-### 4.2. Пример для web (TypeScript, без библиотеки)
+### 4.2. Реализация
 
-```ts
-const AUTHORITY = 'https://auth.example.com/realms/tidi';
-const CLIENT_ID = 'master-node';
-const REDIRECT_URI = window.location.origin + '/auth/callback';
-const SCOPE = 'openid profile email';
-
-const b64url = (bytes: Uint8Array) =>
-  btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-
-const randomBytes = (n = 32) =>
-  b64url(crypto.getRandomValues(new Uint8Array(n)));
-
-async function sha256(text: string) {
-  const digest = await crypto.subtle.digest(
-    'SHA-256', new TextEncoder().encode(text));
-  return new Uint8Array(digest);
-}
-
-export async function login() {
-  const verifier = randomBytes(32);
-  const state = randomBytes(16);
-  sessionStorage.setItem('pkce_verifier', verifier);
-  sessionStorage.setItem('oidc_state', state);
-
-  const params = new URLSearchParams({
-    client_id: CLIENT_ID,
-    response_type: 'code',
-    scope: SCOPE,
-    redirect_uri: REDIRECT_URI,
-    state,
-    code_challenge: b64url(await sha256(verifier)),
-    code_challenge_method: 'S256',
-  });
-  window.location.assign(
-    `${AUTHORITY}/protocol/openid-connect/auth?${params}`);
-}
-
-export async function handleCallback() {
-  const params = new URLSearchParams(window.location.search);
-  const code = params.get('code');
-  const state = params.get('state');
-
-  if (!code) throw new Error(params.get('error_description') || 'no code');
-  if (state !== sessionStorage.getItem('oidc_state')) {
-    throw new Error('state mismatch');
-  }
-
-  const body = new URLSearchParams({
-    grant_type: 'authorization_code',
-    client_id: CLIENT_ID,
-    code,
-    redirect_uri: REDIRECT_URI,
-    code_verifier: sessionStorage.getItem('pkce_verifier') || '',
-  });
-
-  const res = await fetch(`${AUTHORITY}/protocol/openid-connect/token`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body,
-  });
-  if (!res.ok) throw new Error(await res.text());
-
-  const tokens = await res.json();
-  // tokens.access_token, tokens.refresh_token, tokens.expires_in
-  return tokens;
-}
-```
+Логин и обмен кода — по шагам из 4.1, это стандартный Authorization Code +
+PKCE (S256). Для типовых клиентов подходят библиотеки из раздела 6.2, которые делают PKCE и refresh автоматически.
 
 ### 4.3. Refresh
 
-```ts
-export async function refresh(refreshToken: string) {
-  const body = new URLSearchParams({
-    grant_type: 'refresh_token',
-    client_id: CLIENT_ID,
-    refresh_token: refreshToken,
-  });
-  const res = await fetch(`${AUTHORITY}/protocol/openid-connect/token`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body,
-  });
-  if (!res.ok) throw new Error('refresh failed');
-  return res.json();
-}
-```
+Тот же эндпоинт `/token`, но с `grant_type=refresh_token` и параметром
+`refresh_token`. Ответ — новый `access_token` (и, при ротации, новый
+`refresh_token`).
 
-Access token живёт 12 часов (значение `accessTokenLifespan` в realm; в уже
-развёрнутом realm проверьте **Realm settings → Tokens**), но полагаться на это
+Access token живёт 12 часов (значение `accessTokenLifespan` в realm, но полагаться на это
 не стоит: при `401` пробуйте `refresh`, если не вышло — на логин. Refresh
 работает, пока жива SSO-сессия Keycloak (idle 30 минут, максимум 10 часов).
 
 ### 4.4. Logout
 
-```ts
-const params = new URLSearchParams({
-  id_token_hint: idToken,            // рекомендуется
-  post_logout_redirect_uri: window.location.origin + '/',
-});
-window.location.assign(
-  `${AUTHORITY}/protocol/openid-connect/logout?${params}`);
-```
-
-`post_logout_redirect_uri` должен быть в `post.logout.redirect.uris` клиента.
-Перед редиректом очистите локальные токены.
+`GET {authority}/protocol/openid-connect/logout` с параметрами `id_token_hint`
+(рекомендуется) и `post_logout_redirect_uri`. `post_logout_redirect_uri` должен
+быть в `post.logout.redirect.uris` клиента. Перед редиректом очистите локальные
+токены.
 
 ### 4.5. Claims и роли
 
@@ -236,31 +156,13 @@ window.location.assign(
 | `email`, `preferred_username`, `name` | профиль для UI |
 | `exp` | когда истекает |
 
-Роли можно декодировать на клиенте для UI (показать админ-раздел), но
-**решения о доступе принимает сервер**. Скрытие кнопки — не защита.
 
 ---
 
-## 5. Хранение токенов (web)
 
-Рекомендации по убыванию безопасности:
+## 5. Мобильное приложение
 
-1. **BFF-паттерн** (backend for frontend): токены живут на сервере, браузер
-   получает только httpOnly-сессионную cookie. Самый безопасный, но нужен
-   backend.
-2. **Access token в памяти** + refresh token в `sessionStorage`/`localStorage` —
-   компромисс для SPA. При XSS токен украдут; снижайте риск CSP, санитайзингом
-   и коротким временем жизни.
-3. **Всё в `localStorage`** — просто, но наименее безопасно. Для пилота
-   допустимо, для прода — только с пониманием рисков.
-
-Никогда не кладите в токены/URL пароли и не храните пароль в приложении.
-
----
-
-## 6. Мобильное приложение
-
-### 6.1. Общие правила
+### 5.1. Общие правила
 
 - Только **Authorization Code + PKCE**, без client secret.
 - Redirect URI — кастомная схема `ru.tidi.assistant:/oauth2redirect`
@@ -270,16 +172,7 @@ window.location.assign(
 - Все запросы — по HTTPS.
 - При `401` — refresh; если refresh не удался — logout и повторный логин.
 
-### 6.2. Библиотеки
-
-- **Android:** [AppAuth-Android](https://github.com/openid/AppAuth-Android)
-  (Custom Tabs) или [openid/AppAuth](https://github.com/openid/AppAuth-Android).
-- **iOS:** [AppAuth-iOS](https://github.com/openid/AppAuth-iOS)
-  (`ASWebAuthenticationSession`).
-- **Flutter:** `flutter_appauth`.
-- **React Native:** `react-native-app-auth`.
-
-### 6.3. Redirect URI
+### 5.2. Redirect URI
 
 В Keycloak (Clients → `master-node` → Settings → Valid redirect URIs)
 зарегистрирована одна схема:
@@ -293,41 +186,9 @@ ru.tidi.assistant:/oauth2redirect
 (`ru.tidi.assistant://oauth2redirect`) — регистрируйте и используйте именно
 тот вариант с `//`.
 
-### 6.4. Пример (Android, AppAuth)
-
-```kotlin
-val serviceConfig = AuthorizationServiceConfiguration(
-  Uri.parse("$AUTHORITY/protocol/openid-connect/auth"),
-  Uri.parse("$AUTHORITY/protocol/openid-connect/token")
-)
-
-val authRequest = AuthorizationRequest.Builder(
-  serviceConfig,
-  "master-node",
-  ResponseTypeValues.CODE,
-  Uri.parse("ru.tidi.assistant:/oauth2redirect")
-).setScope("openid profile email").build()
-```
-
-Дальше — стандартный `AuthorizationService` + `AuthorizationServiceConfiguration`.
-AppAuth сам сделает PKCE и refresh.
-
-### 6.5. iOS (AppAuth)
-
-```swift
-let request = OIDAuthorizationRequest(
-  configuration: config,
-  clientId: "master-node",
-  scopes: ["openid", "profile", "email"],
-  redirectURL: URL(string: "ru.tidi.assistant:/oauth2redirect")!,
-  responseType: OIDResponseTypeCode,
-  additionalParameters: nil
-)
-```
-
 ---
 
-## 7. Работа с master API
+## 6. Работа с master API
 
 Base URL — `https://app.example.com/api` (через nginx). Заголовки:
 
@@ -355,89 +216,24 @@ Content-Type: application/json
 
 ### 7.2. Новый чат с автороутингом
 
-```ts
-// 1. узнать агента
-const route = await fetch(`${API}/route`, {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-  body: JSON.stringify({ message: 'что такое ЕПоЗ' }),
-}).then(r => r.json());          // { "agent": "epoz" }
+Последовательность запросов:
 
-// 2. создать чат у этого агента
-const conv = await fetch(`${API}/agents/${route.agent}/v1/platform/conversations`, {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-  body: JSON.stringify({ title: 'Новый чат' }),
-}).then(r => r.json());          // { "id": "...", ... }
-
-// 3. отправить сообщение в этот чат
-const answer = await fetch(`${API}/v1/chat/completions`, {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-  body: JSON.stringify({
-    model: route.agent,
-    conversation_id: conv.id,
-    messages: [{ role: 'user', content: 'что такое ЕПоЗ' }],
-  }),
-}).then(r => r.json());
-```
+1. `POST /route` с `{"message": ...}` — вернёт `{"agent": "<id>"}`.
+2. `POST /agents/{agent}/v1/platform/conversations` с `{"title": ...}` —
+   вернёт `{"id": ...}` чата.
+3. `POST /v1/chat/completions` с `model: <agent>`, `conversation_id: <id>`
+   и `messages`.
 
 ### 7.3. Stateless-вариант
 
-Если история не нужна:
-
-```ts
-const answer = await fetch(`${API}/v1/chat/completions`, {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-  body: JSON.stringify({
-    model: 'auto',
-    messages: [{ role: 'user', content: 'привет' }],
-  }),
-}).then(r => r.json());
-// answer.model — кто именно ответил (epoz/chat/...)
-```
+Если история не нужна — `POST /v1/chat/completions` с `model: "auto"` и
+`messages`, без `conversation_id`. Кто ответил — поле `model` в ответе.
 
 ### 7.4. Стрим (SSE)
 
-В теле запроса `"stream": true`. `EventSource` **не умеет** передавать
-`Authorization`, поэтому используйте `fetch` + `ReadableStream`:
-
-```ts
-const res = await fetch(`${API}/v1/chat/completions`, {
-  method: 'POST',
-  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-  body: JSON.stringify({
-    model: 'auto',
-    stream: true,
-    messages: [{ role: 'user', content: 'привет' }],
-  }),
-});
-
-const reader = res.body!.getReader();
-const decoder = new TextDecoder();
-let buffer = '';
-
-while (true) {
-  const { done, value } = await reader.read();
-  if (done) break;
-  buffer += decoder.decode(value, { stream: true });
-
-  let idx;
-  while ((idx = buffer.indexOf('\n\n')) >= 0) {
-    const event = buffer.slice(0, idx);
-    buffer = buffer.slice(idx + 2);
-    for (const line of event.split('\n')) {
-      if (!line.startsWith('data:')) continue;
-      const data = line.slice(5).trim();
-      if (data === '[DONE]') return;
-      const chunk = JSON.parse(data);
-      const delta = chunk.choices?.[0]?.delta?.content;
-      if (delta) appendToUI(delta);
-    }
-  }
-}
-```
+В теле запроса `"stream": true`. `EventSource` не подходит — он не передаёт
+`Authorization`, поэтому нужен `fetch` + `ReadableStream`: разбирайте события
+`data: {...}` до `data: [DONE]`.
 
 Nginx должен быть настроен с `proxy_buffering off`, иначе стрим «залипнет».
 
@@ -467,6 +263,9 @@ Nginx должен быть настроен с `proxy_buffering off`, инач�
 - Админ **не получает** доступ к чужим чатам: скоупинг по `sub` остаётся в
   агентах. Если нужен «просмотр от имени пользователя» — это отдельная фича,
   не в этом контуре.
+
+Админ-ручки (реестр агентов и технический корпус) и как открыть их в nginx —
+[admin-api.md](admin-api.md).
 
 ---
 
@@ -619,8 +418,7 @@ KEYCLOAK_JWKS_URL=http://127.0.0.1:8081/auth/realms/tidi/protocol/openid-connect
 
 - Discovery: `{authority}/.well-known/openid-configuration` — покажет все
   эндпоинты и `issuer`.
-- Токен можно распаковать на [jwt.io](https://jwt.io) или локально:
-  `JSON.parse(atob(token.split('.')[1]))`.
+- Токен можно распаковать на [jwt.io](https://jwt.io).
 - Для проверки master без фронта есть dev-страница
   [deploy/keycloak/dev-login.html](../deploy/keycloak/dev-login.html) — она
   делает PKCE-логин и показывает access token. Только для локальной отладки.
@@ -629,5 +427,9 @@ KEYCLOAK_JWKS_URL=http://127.0.0.1:8081/auth/realms/tidi/protocol/openid-connect
 
 - [docs/authentication.md](authentication.md) — как master валидирует JWT.
 - [docs/roles.md](roles.md) — роли `user` / `admin` и права.
+- [docs/admin-api.md](admin-api.md) — админ-ручки: реестр агентов и технический
+  корпус (`/admin/agents`, `/admin/registry`, `/admin/techdocs`).
+- [docs/service-schemes.md](service-schemes.md) — схемы взаимодействия сервисов
+  по каждому агенту (порты, зависимости, токены).
 - [docs/keycloak-glossary.md](keycloak-glossary.md) — термины Keycloak.
 - [deploy/keycloak/README.md](../deploy/keycloak/README.md) — развёртывание.
