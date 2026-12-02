@@ -55,6 +55,7 @@
       ]
     }
   ],
+  "defaultRoles": ["platform-user"],
   "roles": {
     "realm": [
       {
