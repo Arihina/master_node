@@ -204,6 +204,25 @@ def validate_startup(agents: Mapping[str, Any] | None = None) -> None:
             "Токены заданы для агентов, которых нет в реестре: %s",
             ", ".join(unknown))
 
+    # Админский контур ingest (технический корпус) — отдельный trust-домен,
+    # не связан с per-agent токенами выше: /admin/techdocs/* требуют
+    # X-Internal-Admin-Token (= INGEST_INTERNAL_ADMIN_TOKEN в ingest.env).
+    admin_token = settings.ingest_admin_token
+    if prod:
+        if not admin_token:
+            raise RuntimeError(
+                "INGEST_ADMIN_TOKEN не задан (ENV=prod): ручки "
+                "/admin/techdocs/* будут получать 401 от ingest. Задайте "
+                "значение INGEST_INTERNAL_ADMIN_TOKEN из ingest.env.")
+        if len(admin_token) < MIN_PROD_TOKEN_LENGTH:
+            raise RuntimeError(
+                f"INGEST_ADMIN_TOKEN короче {MIN_PROD_TOKEN_LENGTH} символов "
+                "(ENV=prod).")
+    elif not admin_token:
+        logger.warning(
+            "INGEST_ADMIN_TOKEN не задан: /admin/techdocs/* будут получать "
+            "401 от ingest. Значение = INGEST_INTERNAL_ADMIN_TOKEN из ingest.env.")
+
     if prod:
         problems: list[str] = []
         if missing:

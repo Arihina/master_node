@@ -14,7 +14,7 @@ from internal_auth import (
     REQUEST_ID_HEADER, RequestContextMiddleware, validate_startup,
 )
 from registry_service import agent_registry
-from api import meta, chat, responses, agent_proxy, admin
+from api import meta, chat, responses, agent_proxy, admin, techdocs_admin
 
 logging.basicConfig(
     level=getattr(logging, settings.log_level, logging.WARNING),
@@ -35,6 +35,7 @@ async def lifespan(app: FastAPI):
     yield
     await agent_registry.aclose()
     await close_all()
+    await techdocs_admin.aclose()
     await close_auth()
 
 
@@ -57,6 +58,7 @@ app.include_router(chat.router)
 app.include_router(responses.router)
 app.include_router(agent_proxy.router)
 app.include_router(admin.router)
+app.include_router(techdocs_admin.router)
 
 
 _ERROR_TYPES = {

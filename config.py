@@ -124,6 +124,12 @@ class Settings(BaseSettings):
         default_factory=dict, repr=False)
     agent_internal_tokens_file: str = ""
 
+    # админский контур ingest (технический корпус)
+    # master -> /admin/techdocs/* на внутреннем порту 8012. Это операторский токен
+    ingest_admin_url: str = "http://127.0.0.1:8012"
+    ingest_admin_token: str = ""
+    ingest_admin_timeout: float = 300.0
+
     @field_validator("env", mode="before")
     @classmethod
     def _normalize_env(cls, v):
@@ -151,6 +157,11 @@ class Settings(BaseSettings):
     @field_validator("agent_internal_tokens_file", mode="before")
     @classmethod
     def _strip_tokens_file(cls, v):
+        return str(v).strip() if v is not None else ""
+
+    @field_validator("ingest_admin_token", mode="before")
+    @classmethod
+    def _strip_ingest_admin_token(cls, v):
         return str(v).strip() if v is not None else ""
 
     @model_validator(mode="after")
