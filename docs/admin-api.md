@@ -35,16 +35,21 @@ Content-Type: application/json
 | `POST` | `/admin/agents` | создать (201) |
 | `PATCH` | `/admin/agents/{id}` | включить/выключить, `url`, `config`, `description`, `capabilities`, `routable` |
 | `DELETE` | `/admin/agents/{id}` | удалить (200 + что применилось) |
-| `GET` | `/admin/registry` | статус реестра: `version`, `loaded_at`, счётчики |
-| `POST` | `/admin/registry/reload` | перечитать `agents.yaml` с диска |
+| `GET` | `/admin/registry` | статус: `backend`/`source`, `version`, `loaded_at`, счётчики |
+| `POST` | `/admin/registry/reload` | перечитать хранилище в память (yaml — файл, postgres — таблицу) |
+| `POST` | `/admin/registry/import` | залить `agents.yaml` в хранилище (для postgres — файл → БД) |
+| `GET` | `/admin/registry/export` | текущий реестр как YAML (для git-ревью/откатов) |
 
 Семантика:
 
-- **Мутации персистятся** в `agents.yaml` (`registry.write_file`), а не живут
-  только в памяти — изменение переживает рестарт.
-- Изменение описания/`capabilities` пересчитывает векторы роутинга, изменение
+- Источник истины — `REGISTRY_BACKEND`: `yaml` (файл) или `postgres` (таблица
+  `agents`). **Мутации персистятся** в выбранное хранилище, а не живут только
+  в памяти — изменение переживает рестарт.
+- В памяти master всегда держит актуальный снапшот; изменение
+  описания/`capabilities` пересчитывает векторы роутинга, изменение
   `url`/конфига инвалидирует http-адаптер агента. Применяется сразу.
-- `reload` нужен, когда `agents.yaml` приехал мимо API (например, git-деплой).
+- `reload` нужен, когда хранилище изменилось мимо API; `import` — когда
+  `agents.yaml` надо перенести в БД (git-деплой при postgres-режиме).
 
 **Риск:** `PATCH .../url` позволяет админу указать произвольный адрес, и master
 начнёт проксировать туда (по сути SSRF). Публиковать мутирующие ручки реестра

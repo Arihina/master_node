@@ -32,6 +32,7 @@ docker compose ps
 
 | Агент | БД (в Postgres 5433) | Qdrant |
 |---|---|---|
+| `master` (реестр агентов) | `master_db` | — |
 | `epoz` | `epoz_db` | 6336 |
 | `chat` (slave_chat) | `chat_db` | — |
 | `tech_rag` | `techdocs_rag_db` | 6336, коллекция `techdocs_hybrid` |

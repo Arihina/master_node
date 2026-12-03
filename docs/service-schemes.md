@@ -75,7 +75,7 @@
                           │
                           ├─ routing/embedding  ┄▶ bge-m3 (локально)
                           ├─ routing/llm        ┄▶ Ollama :11434
-                          ├─ registry_service   ┄▶ agents.yaml
+                          ├─ registry_service   ┄▶ agents.yaml | Postgres :5433/master_db
                           │
                           ├─ /admin/agents      (JWT + platform-admin)
                           ├─ /admin/registry    (JWT + platform-admin)
@@ -240,7 +240,7 @@ RAG по общему техническому корпусу. **Read-only**: н
 |---|---|---|---|
 | nginx | 8005 | — | — |
 | Keycloak | 8082 | Postgres/keycloak | realm `tidi` |
-| master | 8000 (сервер 8111) | — | `agents.yaml` |
+| master | 8000 (сервер 8111) | Postgres `5433/master_db` (опц.) | `agents.yaml` или таблица `agents` |
 | epoz | 8001 | `5433/epoz_db` | Qdrant `6336/rag_docs_hybrid` |
 | chat | 8002 | `5434/chat_db` | — |
 | tech_rag | 8004 | `5435/techdocs_rag_db` | OpenSearch `techdocs` |
