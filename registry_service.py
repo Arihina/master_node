@@ -9,6 +9,7 @@ from starlette.concurrency import run_in_threadpool
 
 import registry
 from registry import AGENTS, AgentInfo, RegistryFileError
+from registry_store import RegistryStoreError, build_store
 from adapters import factory
 from routing import embedding_router
 from config import settings
@@ -76,6 +77,29 @@ class AgentRegistry:
         self.loaded_at = datetime.now(timezone.utc)
         self._lock = asyncio.Lock()
         self._closing: set[asyncio.Task] = set()
+        self._store = build_store()
+
+    async def startup(self) -> None:
+        """Поднять хранилище и загрузить состояние в память.
+
+        Для yaml-бэкенда реестр уже прочитан на импорте `registry.py`;
+        здесь он перечитывается и валидируется ещё раз — идемпотентно, плюс
+        ловит битый файл на старте. Для postgres — подключение к БД, при
+        пустой таблице засев из agents.yaml, затем чтение состояния.
+        """
+        await self._store.startup()
+        try:
+            new_state = await self._store.load()
+        except (RegistryFileError, RegistryStoreError) as e:
+            raise RegistryValidationError(str(e))
+
+        registry.validate_state(new_state)
+
+        # Индекс эмбеддингов ещё не собран (ленивая инициализация) — прямой
+        # clear/update безопасен; держим тот же объект словаря, не rebind.
+        AGENTS.clear()
+        AGENTS.update(new_state)
+        self.loaded_at = datetime.now(timezone.utc)
 
     # чтение
 
@@ -90,7 +114,8 @@ class AgentRegistry:
 
     def status(self) -> dict:
         return {
-            "file": str(registry.AGENTS_FILE),
+            "backend": settings.registry_backend,
+            "source": self._store.describe(),
             "version": self.version,
             "loaded_at": self.loaded_at.isoformat(),
             "agents": len(AGENTS),
@@ -138,14 +163,32 @@ class AgentRegistry:
             return await self._commit(new_state)
 
     async def reload(self) -> Applied:
-        """Перечитать файл с диска. Нужен, когда agents.yaml приехал мимо API —
-        например, с git-деплоем."""
+        """Перечитать хранилище в память. yaml — файл с диска (agents.yaml
+        приехал мимо API, например с git-деплоем); postgres — таблицу в БД."""
+        async with self._lock:
+            try:
+                new_state = await self._store.load()
+            except (RegistryFileError, RegistryStoreError) as e:
+                raise RegistryValidationError(str(e))
+            return await self._commit(new_state, write=False)
+
+    async def import_from_file(self) -> Applied:
+        """Залить agents.yaml в хранилище.
+
+        Для postgres это путь «файл → БД» (git-деплой реестра); для yaml —
+        эквивалент reload, но с записью. Читает именно agents.yaml, а не
+        текущее хранилище.
+        """
         async with self._lock:
             try:
                 new_state = await run_in_threadpool(registry.read_file)
             except RegistryFileError as e:
                 raise RegistryValidationError(str(e))
-            return await self._commit(new_state, write=False)
+            return await self._commit(new_state, write=True)
+
+    def export(self) -> str:
+        """Текущий реестр как YAML — для ревью/откатов (git-деплой)."""
+        return registry.dump_text(AGENTS)
 
     # внутреннее
 
@@ -173,7 +216,7 @@ class AgentRegistry:
                     new_state[agent_id].passage_texts)
 
         if write:
-            await run_in_threadpool(registry.write_file, new_state)
+            await self._store.save(new_state)
 
         return self._apply(new_state, diff, vectors)
 
@@ -225,6 +268,7 @@ class AgentRegistry:
         for task in list(self._closing):
             task.cancel()
         self._closing.clear()
+        await self._store.close()
 
 
 agent_registry = AgentRegistry()

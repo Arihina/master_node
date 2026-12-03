@@ -250,14 +250,20 @@ def read_file(path: Path | None = None) -> dict[str, AgentInfo]:
     return parse_agents(raw.get("agents"))
 
 
+def dump_text(agents: dict[str, AgentInfo]) -> str:
+    """Сериализовать реестр в YAML. Общий код для write_file и
+    GET /admin/registry/export (yaml остаётся форматом обмена/ревью)."""
+    payload = {"version": FILE_VERSION,
+               "agents": [_to_item(a) for a in agents.values()]}
+    return yaml.dump(payload, allow_unicode=True, sort_keys=False,
+                     default_flow_style=False, width=100)
+
+
 def write_file(agents: dict[str, AgentInfo], path: Path | None = None) -> None:
     """Атомарная запись: временный файл в той же директории плюс os.replace.
     Иначе оборванная запись оставит битый реестр, который не переживёт рестарт."""
     path = path or AGENTS_FILE
-    payload = {"version": FILE_VERSION,
-               "agents": [_to_item(a) for a in agents.values()]}
-    text = yaml.dump(payload, allow_unicode=True, sort_keys=False,
-                     default_flow_style=False, width=100)
+    text = dump_text(agents)
 
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=path.name,
                                suffix=".tmp")
@@ -274,5 +280,6 @@ def write_file(agents: dict[str, AgentInfo], path: Path | None = None) -> None:
 
 
 AGENTS: dict[str, AgentInfo] = {}
-AGENTS.update(read_file())
-validate_state(AGENTS)
+if settings.registry_backend == "yaml":
+    AGENTS.update(read_file())
+    validate_state(AGENTS)

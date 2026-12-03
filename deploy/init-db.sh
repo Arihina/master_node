@@ -5,6 +5,7 @@ set -e
 # общего Postgres (порт 5433). Дальнейшие рестарты базы не пересоздают.
 
 DATABASES=(
+  master_db
   epoz_db
   techdocs_rag_db
   chat_db
