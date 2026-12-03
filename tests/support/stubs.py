@@ -42,8 +42,11 @@ def install_dependency_stubs() -> None:
     # быть уже инстанцирован (например, registry импортирован в тесте до
     # вызова этого модуля), поэтому выставляем и env, и сам объект.
     os.environ.setdefault("auth_mode", "dev_header")
+    # STUB-тесты без внешнего Postgres: реестр читается из agents.yaml.
+    os.environ.setdefault("registry_backend", "yaml")
     from config import settings
     settings.auth_mode = "dev_header"
+    settings.registry_backend = "yaml"
 
     if "sentence_transformers" not in sys.modules:
         st = types.ModuleType("sentence_transformers")
