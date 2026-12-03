@@ -14,6 +14,7 @@ from internal_auth import (
     REQUEST_ID_HEADER, RequestContextMiddleware, validate_startup,
 )
 from registry_service import agent_registry
+from registry_store import RegistryStoreError
 from api import meta, chat, responses, agent_proxy, admin, techdocs_admin
 
 logging.basicConfig(
@@ -26,6 +27,9 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Поднять хранилище реестра и загрузить состояние в память до того, как
+    # validate_startup начнёт проверять enabled-агентов по internal-токенам.
+    await agent_registry.startup()
     validate_startup()
 
     if settings.auth_mode == "dev_header":
@@ -121,13 +125,17 @@ async def _capability_handler(request: Request, exc: CapabilityNotSupported):
     )
 
 
+@app.exception_handler(RegistryStoreError)
+async def _registry_store_handler(request: Request, exc: RegistryStoreError):
+    return JSONResponse(
+        status_code=503,
+        content=_error_body(503, str(exc)),
+    )
+
+
 if __name__ == "__main__":
     import uvicorn
 
-    # reload — только для разработки: в проде супервизор uvicorn держит
-    # лишний процесс и мешает корректно освобождать ресурсы. Благодаря
-    # ленивой загрузке эмбеддера `python main.py` в dev больше не грузит
-    # модель в родителе (см. guides/embedder-double-load-fix.md).
     uvicorn.run(
         "main:app",
         host=settings.host,

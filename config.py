@@ -205,6 +205,24 @@ class Settings(BaseSettings):
 
     agents_file: str = "agents.yaml"
 
+    # Где лежит источник истины реестра агентов.
+    #   yaml     — agents.yaml (текущее поведение; dev и STUB-тесты без БД);
+    #   postgres — таблица agents в PostgreSQL (REGISTRY_DB_DSN).
+    # В памяти master в обоих случаях держит снапшот (registry.AGENTS) и
+    # векторный индекс роутинга; хранилище делает состояние durable, а не
+    # подменяет горячий путь чтения.
+    registry_backend: str = "yaml"
+    registry_db_dsn: str = ""
+
+    @field_validator("registry_backend", mode="before")
+    @classmethod
+    def _normalize_registry_backend(cls, v):
+        value = str(v).strip().lower()
+        if value not in {"yaml", "postgres"}:
+            raise ValueError(
+                "REGISTRY_BACKEND должен быть 'yaml' или 'postgres'")
+        return value
+
     ollama_model: str
     ollama_host: str = "http://localhost:11434"
     embedd_model: str

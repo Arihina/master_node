@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
 
 from auth import require_admin
 from registry_service import (AgentNotFound, RegistryConflict,
@@ -78,10 +79,31 @@ async def reload_registry():
     try:
         applied = await agent_registry.reload()
     except RegistryValidationError as e:
+        raise HTTPException(400, f"Реестр не принят: {e}")
+    except RegistryConflict as e:
+        raise HTTPException(409, str(e))
+    return RegistryApplyRead(applied=_applied(applied))
+
+
+@router.post("/registry/import", response_model=RegistryApplyRead)
+async def import_registry():
+    """Залить agents.yaml в хранилище (для postgres — файл → БД)."""
+    try:
+        applied = await agent_registry.import_from_file()
+    except RegistryValidationError as e:
         raise HTTPException(400, f"Файл реестра не принят: {e}")
     except RegistryConflict as e:
         raise HTTPException(409, str(e))
     return RegistryApplyRead(applied=_applied(applied))
+
+
+@router.get("/registry/export")
+async def export_registry():
+    """Текущий реестр как YAML — для git-ревью/откатов."""
+    return Response(
+        content=agent_registry.export(),
+        media_type="application/x-yaml",
+    )
 
 
 @router.get("/registry", response_model=RegistryStatusRead)
