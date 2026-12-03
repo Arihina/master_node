@@ -94,7 +94,8 @@ class RegistryApplyRead(BaseModel):
 
 
 class RegistryStatusRead(BaseModel):
-    file: str
+    backend: str
+    source: str
     version: int
     loaded_at: str
     agents: int
