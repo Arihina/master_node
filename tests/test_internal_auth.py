@@ -230,19 +230,21 @@ class RequestIdUnitTests(unittest.IsolatedAsyncioTestCase):
             "state": {},
         }
         middleware = RequestContextMiddleware(app)
-        with self.assertLogs("master.internal_auth", level="INFO") as logs:
+        with self.assertLogs("master.access", level="INFO") as logs:
             await middleware(scope, receive, send)
 
         response_headers = dict(sent[0]["headers"])
-        return seen["request_id"], response_headers, sent, logs.output
+        return seen["request_id"], response_headers, sent, logs.records
 
     async def test_incoming_request_id_reused(self):
-        request_id, headers, sent, logs = await self._call("client-req-1")
+        request_id, headers, sent, records = await self._call("client-req-1")
         self.assertEqual(request_id, "client-req-1")
         self.assertEqual(headers[REQUEST_ID_HEADER.lower().encode()],
                          b"client-req-1")
         self.assertEqual(sent[1]["body"], b"client-req-1")
-        self.assertIn("request_id=client-req-1", "\n".join(logs))
+        self.assertEqual(records[0].request_id, "client-req-1")
+        self.assertEqual(records[0].event, "http.request")
+        self.assertEqual(records[0].path, "/probe")
 
     async def test_invalid_request_id_replaced(self):
         request_id, headers, _, _ = await self._call("bad id")
@@ -283,17 +285,18 @@ class RequestIdHTTPTests(MasterTestCase):
     def test_access_log_has_request_and_user_but_no_token(self):
         with mock.patch.object(settings, "agent_internal_tokens",
                                {"epoz": TOKEN}):
-            with self.assertLogs("master.internal_auth", level="INFO") as cm:
+            with self.assertLogs("master.access", level="INFO") as cm:
                 response = self.chat(
                     {"model": "epoz",
                      "messages": [{"role": "user", "content": "привет"}]},
                     headers={**env.AUTH, REQUEST_ID_HEADER: "log-req-1"})
 
         self.assertEqual(response.status_code, 200, response.text)
-        logs = "\n".join(cm.output)
-        self.assertIn("request_id=log-req-1", logs)
-        self.assertIn(f"user_id={env.USER_ID}", logs)
-        self.assertNotIn(TOKEN, logs,
+        record = cm.records[0]
+        self.assertEqual(record.request_id, "log-req-1")
+        self.assertEqual(record.user_id, env.USER_ID)
+        self.assertEqual(record.agent_id, "epoz")
+        self.assertNotIn(TOKEN, str(record.__dict__),
                          "internal-токены не должны попадать в логи")
 
     @env.stub_only
