@@ -30,6 +30,9 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from config import settings
 
 logger = logging.getLogger("master.internal_auth")
+#: Access-лог — отдельное имя: его включают/ищут независимо от предупреждений
+#: о конфигурации внутренней аутентификации.
+access_logger = logging.getLogger("master.access")
 
 # Заголовок, которым master доказывает агенту своё авторство.
 INTERNAL_TOKEN_HEADER = "X-Internal-Token"
@@ -46,6 +49,15 @@ _request_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "master_request_id", default=None)
 _user_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "master_user_id", default=None)
+_agent_id_var: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "master_agent_id", default=None)
+
+# UUID и длинные hex-хвосты в пути (id чата/файла) — не часть маршрута:
+# в логах они нормализуются, иначе каждый id создаёт свой путь в индексе.
+_UUID_RE = re.compile(
+    r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+    r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+_LONG_HEX_RE = re.compile(r"\b[0-9a-fA-F]{16,}\b")
 
 
 def new_request_id() -> str:
@@ -86,6 +98,25 @@ def set_current_user(user_id: str | None) -> None:
 
 def current_user_id() -> str | None:
     return _user_id_var.get()
+
+
+def set_current_agent(agent_id: str | None) -> None:
+    """Запомнить агента, к которому уходит запрос (для access-лога и адаптера).
+
+    Вызывает `check_agent` после проверки реестра: до неё агент ещё не
+    подтверждён, и подставлять его в лог нельзя.
+    """
+    _agent_id_var.set(agent_id)
+
+
+def current_agent_id() -> str | None:
+    return _agent_id_var.get()
+
+
+def normalize_path(path: str) -> str:
+    """Свернуть id в пути: /v1/chat/completions/<uuid>/feedback -> {id}."""
+    path = _UUID_RE.sub("{id}", path)
+    return _LONG_HEX_RE.sub("{id}", path)
 
 
 def agent_internal_token(agent_id: str) -> str | None:
@@ -136,30 +167,43 @@ class RequestContextMiddleware:
         ctx_token = set_request_id(request_id)
         # Пользователь появится только после auth-зависимости; до неё — None.
         set_current_user(None)
+        # Агент тоже становится известен только после resolve/check_agent.
+        set_current_agent(None)
 
         status = 500
+        bytes_out = 0
         started = time.perf_counter()
 
         async def send_with_request_id(message: Message) -> None:
-            nonlocal status
+            nonlocal status, bytes_out
             if message["type"] == "http.response.start":
                 status = int(message["status"])
                 MutableHeaders(scope=message)[REQUEST_ID_HEADER] = request_id
+            elif message["type"] == "http.response.body":
+                # Считаем тело, не копируя его: тот же чанк уходит клиенту.
+                bytes_out += len(message.get("body", b""))
             await send(message)
 
         try:
             await self.app(scope, receive, send_with_request_id)
         finally:
             duration_ms = (time.perf_counter() - started) * 1000
-            logger.info(
-                "request_id=%s method=%s path=%s status=%d user_id=%s "
-                "duration_ms=%.1f",
-                request_id,
-                _safe_log_value(scope.get("method", "")),
-                _safe_log_value(scope.get("path", "")),
-                status,
-                current_user_id() or "-",
-                duration_ms,
+            access_logger.info(
+                "http request",
+                extra={
+                    "event": "http.request",
+                    "request_id": request_id,
+                    "method": _safe_log_value(scope.get("method", "")),
+                    "path": normalize_path(
+                        _safe_log_value(scope.get("path", ""))),
+                    "status": status,
+                    "duration_ms": round(duration_ms, 1),
+                    "bytes_out": bytes_out,
+                    # Явно, а не только через ContextFilter: запись должна
+                    # быть самодостаточной в любом обработчике.
+                    "user_id": current_user_id(),
+                    "agent_id": current_agent_id(),
+                },
             )
             reset_request_id(ctx_token)
 

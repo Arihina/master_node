@@ -13,14 +13,13 @@ from adapters import close_all, CapabilityNotSupported
 from internal_auth import (
     REQUEST_ID_HEADER, RequestContextMiddleware, validate_startup,
 )
+from logging_setup import setup_logging
 from registry_service import agent_registry
 from registry_store import RegistryStoreError
 from api import meta, chat, responses, agent_proxy, admin, techdocs_admin
 
-logging.basicConfig(
-    level=getattr(logging, settings.log_level, logging.WARNING),
-    format="%(asctime)s %(levelname)s %(name)s %(message)s",
-)
+# Одна строка JSON на событие в stdout: её читает Promtail (deploy/logging).
+setup_logging()
 
 logger = logging.getLogger(__name__)
 
@@ -142,4 +141,8 @@ if __name__ == "__main__":
         port=settings.port,
         reload=settings.env == "dev",
         timeout_keep_alive=settings.timeout_keep_alive,
+        # log_config=None — не даём uvicorn перетереть наш JSON-логгер;
+        # access_log у нас свой (internal_auth), без дубля.
+        log_config=None,
+        access_log=False,
     )

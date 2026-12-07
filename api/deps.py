@@ -8,6 +8,7 @@ from fastapi.responses import StreamingResponse
 from registry import AGENTS
 from routing.router_service import MasterRouter
 from adapters import ProxyResult, AgentUnavailable
+from internal_auth import set_current_agent
 
 master_router = MasterRouter()
 
@@ -19,6 +20,9 @@ def check_agent(agent_id: str) -> None:
 
     if agent.transport == "contract" and not agent.url:
         raise HTTPException(503, f"У агента {agent_id} не задан url")
+
+    # Дальше по запросу все лог-записи (access, upstream) должны знать агента.
+    set_current_agent(agent_id)
 
 
 async def proxy_response(result: Awaitable[ProxyResult]) -> StreamingResponse:

@@ -20,11 +20,12 @@
 from __future__ import annotations
 
 import logging
+import time
 
 from fastapi import HTTPException
 
 from registry import AGENTS
-from routing.router_service import NoRoutableAgent
+from routing.router_service import NoRoutableAgent, log_route_decision
 from api.deps import master_router
 
 logger = logging.getLogger(__name__)
@@ -52,6 +53,7 @@ def _resolve_prefix(prefix: str) -> str | None:
 async def resolve_agent(
     form: str, model: str, question: str, has_file: bool,
 ) -> tuple[str, str]:
+    started = time.perf_counter()
     form_title = _FORM_TITLES.get(form, form)
     form_capable = _form_capable(form)
 
@@ -85,6 +87,9 @@ async def resolve_agent(
             raise HTTPException(
                 400, f"Агент {agent_id} не поддерживает вложения")
 
+        log_route_decision(
+            "explicit_prefix" if "/" in model else "explicit",
+            agent_id, candidates, started, form=form, model=model)
         return agent_id, forward_model
 
     if not candidates:
@@ -101,6 +106,8 @@ async def resolve_agent(
 
         if len(candidates) == 1:
             chosen = next(iter(candidates))
+            log_route_decision("only", chosen, candidates, started,
+                               form=form, model=model)
             return chosen, chosen
 
         if not question.strip():
@@ -108,6 +115,8 @@ async def resolve_agent(
             logger.warning(
                 'model="auto" с вложением и без текста: кандидатов %s, '
                 "выбран %s по алфавиту", sorted(candidates), chosen)
+            log_route_decision("alphabetical", chosen, candidates, started,
+                               form=form, model=model, reason="empty_query")
             return chosen, chosen
 
     if not question.strip():
