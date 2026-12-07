@@ -1,0 +1,25 @@
+# Ротация логов TIDI. Применимо, когда TIDI_LOG_DIR=/var/log/tidi (сервер);
+# для локального ./logs системная ротация не обязательна.
+#
+# Процессы запускаются через nohup и держат файл открытым, поэтому
+# copytruncate: logrotate копирует файл и обнуляет оригинал, процесс
+# продолжает писать в тот же inode. Несколько последних строк при ротации
+# могут потеряться — для логов это приемлемо.
+#
+# Установка:
+#   sudo cp logrotate.d/tidi /etc/logrotate.d/tidi
+#   sudo logrotate -d /etc/logrotate.d/tidi   # проверка без изменений
+#
+# Loki хранит 30 дней; локально держим 14 — этого хватает, чтобы пережить
+# перезапуск стека и разобрать инцидент без Loki.
+
+/var/log/tidi/*.log {
+    daily
+    rotate 14
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    su dodo dodo
+}

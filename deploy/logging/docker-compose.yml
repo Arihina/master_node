@@ -1,0 +1,114 @@
+# Логи TIDI: Promtail собирает JSON-строки из TIDI_LOG_DIR/*.log, Loki
+# хранит их, Grafana показывает в одном окне.
+#
+# Только upstream-образы (grafana/loki, grafana/promtail, grafana/grafana),
+# без Dockerfile'ов. Конфиги лежат в репозитории и попадают в контейнеры
+# через одноразовый контейнер `config` (root копирует их в volume): иначе
+# Loki (uid 10001) и Grafana (uid 472) не прочитают файлы из домашнего
+# каталога с правами 0700.
+#
+#   cp .env.example .env        # GRAFANA_ADMIN_PASSWORD
+#   docker compose up -d
+#   docker compose ps
+#
+# После правки конфигов (loki/promtail/provisioning/дашборд):
+#   docker compose up -d --force-recreate config
+#   docker compose up -d
+
+name: tidi-logging
+
+services:
+  config:
+    image: alpine:3.21
+    restart: "no"
+    user: "0:0"
+    volumes:
+      - ./loki-config.yml:/src/loki-config.yml:ro
+      - ./promtail-config.yml:/src/promtail-config.yml:ro
+      - ./grafana/provisioning:/src/provisioning:ro
+      - ./grafana/dashboards:/src/dashboards:ro
+      - tidi_config:/etc/tidi
+    command:
+      - sh
+      - -exc
+      - |
+        mkdir -p /etc/tidi/grafana/provisioning/datasources
+        mkdir -p /etc/tidi/grafana/provisioning/dashboards
+        mkdir -p /etc/tidi/grafana/dashboards
+        cp /src/loki-config.yml        /etc/tidi/loki-config.yml
+        cp /src/promtail-config.yml    /etc/tidi/promtail-config.yml
+        cp /src/provisioning/datasources/loki.yml      /etc/tidi/grafana/provisioning/datasources/loki.yml
+        cp /src/provisioning/dashboards/tidi.yml       /etc/tidi/grafana/provisioning/dashboards/tidi.yml
+        cp /src/dashboards/tidi-agents.json            /etc/tidi/grafana/dashboards/tidi-agents.json
+        chmod -R a+rX /etc/tidi
+
+  loki:
+    image: grafana/loki:3.5.1
+    restart: unless-stopped
+    command: ["-config.file=/etc/tidi/loki-config.yml"]
+    volumes:
+      - tidi_config:/etc/tidi:ro
+      - loki_data:/loki
+    ports:
+      # Loki без аутентификации: по умолчанию не публикуем наружу. Grafana
+      # ходит в него по docker-сети, снаружи нужен только API — меняйте
+      # LOKI_BIND осознанно.
+      - "${LOKI_BIND:-127.0.0.1}:${LOKI_PORT:-3101}:3100"
+    depends_on:
+      config:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3100/ready || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+
+  promtail:
+    image: grafana/promtail:3.5.1
+    restart: unless-stopped
+    command: ["-config.file=/etc/tidi/promtail-config.yml"]
+    volumes:
+      - tidi_config:/etc/tidi:ro
+      # Только каталог логов, а не весь домашний каталог. По умолчанию
+      # ./logs (относительно этого compose-файла); на сервере — /var/log/tidi.
+      - "${TIDI_LOG_DIR:-./logs}:/var/log/tidi:ro"
+      - promtail_positions:/var/lib/promtail
+    depends_on:
+      config:
+        condition: service_completed_successfully
+      loki:
+        condition: service_healthy
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in deploy/logging/.env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_DEFAULT_THEME: ${GRAFANA_DEFAULT_THEME:-dark}
+      # Provisioning читается из volume, который заполнил контейнер config.
+      GF_PATHS_PROVISIONING: /etc/tidi/grafana/provisioning
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-http://localhost:3013}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - tidi_config:/etc/tidi:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      # Grafana — единственная точка входа. Пароль обязателен; без TLS
+      # наружу выставлять только в доверенной сети или через nginx.
+      - "${GRAFANA_BIND:-0.0.0.0}:${GRAFANA_PORT:-3013}:3000"
+    depends_on:
+      config:
+        condition: service_completed_successfully
+      loki:
+        condition: service_healthy
+
+volumes:
+  tidi_config:
+  loki_data:
+  grafana_data:
+  promtail_positions:
