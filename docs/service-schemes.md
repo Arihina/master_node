@@ -4,9 +4,7 @@
 через какой порт и с каким токеном. Для каждого агента — своя схема.
 
 Порты и адреса — **текущие локальные** (dev/test). На сервере master слушает
-`8111` (по `ports.yaml`), а постгресы планируется свести в один инстанс
-`5433` (`deploy/init-db.sh`) — см. §10.
-
+`8111`, общий Postgres — `5433` (`deploy/`).
 Как читать:
 
 - `──▶` — HTTP-запрос;
@@ -23,7 +21,7 @@
     ▼
  nginx :8005
     ├── /auth/ ──▶ Keycloak :8082 ──▶ Postgres (keycloak)
-    └── /api/  ──▶ master :8000 (на сервере :8111)
+    └── /api/  ──▶ master :8111
                      │  X-Internal-Token (per-agent) + X-User-Id
                      ├──▶ epoz            :8001
                      ├──▶ chat            :8002
@@ -44,7 +42,7 @@
  SeaweedFS :8333      — S3 для rag_ingestion
  Redis :6379          — очередь RQ для rag_ingestion
  docling :5002        — конвертация PDF для rag_ingestion (в dev-compose 5001)
- Postgres 5433..5438  — по одному на агента (план — один 5433)
+ Postgres 5433        — по одной бд на агента
 ```
 
 ---
@@ -71,7 +69,7 @@
 Не хранит чаты и сообщения. Его работа — выбрать агента и проксировать.
 
 ```
- SPA ──JWT──▶ nginx ──▶ master :8000
+ SPA ──JWT──▶ nginx ──▶ master :8111
                           │
                           ├─ routing/embedding  ┄▶ bge-m3 (локально)
                           ├─ routing/llm        ┄▶ Ollama :11434
@@ -127,12 +125,12 @@ RAG по общему техническому корпусу. **Read-only**: н
 ```
  master ──X-Internal-Token + X-User-Id──▶ tech_rag :8004
                                            │
-                                           ├─ ingest :8012 /embed           ──X-Internal-Service-Token──▶
-                                           ├─ ingest :8012 /v1/internal/rags/{TECH_RAG_ID} ────────────────▶
+                                           ├───X-Internal-Service-Token──▶ ingest :8012 /embed           
+                                           ├───X-Internal-Service-Token──▶ ingest :8012 /v1/internal/rags/{TECH_RAG_ID} 
                                            │
                                            ├─ OpenSearch :9200 alias "techdocs"
                                            │     BM25 + kNN + sparse, фильтр rag_id = TECH_RAG_ID
-                                           ├─ Postgres :5435/techdocs_rag_db ┄▶ чаты, сообщения, фидбэк
+                                           ├─ Postgres :5433/techdocs_rag_db ┄▶ чаты, сообщения, фидбэк
                                            └─ Ollama :11434 ┄▶ генерация
 ```
 
@@ -158,7 +156,7 @@ RAG по общему техническому корпусу. **Read-only**: н
  master ──X-Internal-Token + X-User-Id──▶ document_chat :8007
                                            │
                                            ├─ MinerU :8010 ┄▶ OCR/конвертация документа
-                                           ├─ Postgres :5436/ocr_llm_db ┄▶ чаты, документы, фидбэк
+                                           ├─ Postgres :5433/ocr_llm_db ┄▶ чаты, документы, фидбэк
                                            └─ Ollama :11434 ┄▶ генерация
 ```
 
@@ -177,7 +175,7 @@ RAG по общему техническому корпусу. **Read-only**: н
                                            ├─ ingest :8012 /embed            ──X-Internal-Service-Token──▶
                                            ├─ ingest :8012 /v1/internal/rags/{rag_id} ─────────────────────▶
                                            ├─ OpenSearch :9200 kb-v2 (наборы пользователя)
-                                           ├─ Postgres :5438/agentic_rag ┄▶ наборы, чаты
+                                           ├─ Postgres :5433/agentic_rag ┄▶ наборы, чаты
                                            └─ Ollama :11434 ┄▶ rewriter / multi-query / eval / answer
 ```
 
@@ -196,7 +194,7 @@ RAG по общему техническому корпусу. **Read-only**: н
  tech_rag / agentic_rag / воркер ──X-Internal-Service-Token──▶ ingest :8012 /embed, /v1/internal/*
  оператор / master /admin/techdocs ──X-Internal-Admin-Token──▶ ingest :8012 /admin/techdocs/*
                                                    │
-                                                   ├─ Postgres :5437/rag_ingest
+                                                   ├─ Postgres :5433/rag_ingest
                                                    ├─ Redis :6379   ┄▶ очередь RQ
                                                    ├─ SeaweedFS :8333 ┄▶ исходники
                                                    ├─ OpenSearch :9200 ┄▶ kb-v2 + techdocs-v1
@@ -242,11 +240,11 @@ RAG по общему техническому корпусу. **Read-only**: н
 | Keycloak | 8082 | Postgres/keycloak | realm `tidi` |
 | master | 8000 (сервер 8111) | Postgres `5433/master_db` (опц.) | `agents.yaml` или таблица `agents` |
 | epoz | 8001 | `5433/epoz_db` | Qdrant `6336/rag_docs_hybrid` |
-| chat | 8002 | `5434/chat_db` | — |
-| tech_rag | 8004 | `5435/techdocs_rag_db` | OpenSearch `techdocs` |
-| document_chat | 8007 | `5436/ocr_llm_db` | — |
-| agentic_rag | 8020 | `5438/agentic_rag` | OpenSearch `kb-v2` |
-| rag_ingestion (platform) | 8011 | `5437/rag_ingest` | SeaweedFS + Redis |
+| chat | 8002 | `5433/chat_db` | — |
+| tech_rag | 8004 | `5433/techdocs_rag_db` | OpenSearch `techdocs` |
+| document_chat | 8007 | `5433/ocr_llm_db` | — |
+| agentic_rag | 8020 | `5433/agentic_rag` | OpenSearch `kb-v2` |
+| rag_ingestion (platform) | 8011 | `5433/rag_ingest` | SeaweedFS + Redis |
 | rag_ingestion (internal) | 8012 | — | — |
 | Ollama | 11434 | — | модели |
 | OpenSearch | 9200 | — | `kb-v2`, `techdocs-v1` |
@@ -255,8 +253,6 @@ RAG по общему техническому корпусу. **Read-only**: н
 | SeaweedFS | 8333 | — | `rag-docs` и др. |
 | Redis | 6379 | — | очередь RQ |
 
-План консолидации: один Postgres `5433` с базами агентов
-(`deploy/init-db.sh`), тогда порты `5434–5438` исчезнут.
 
 ---
 

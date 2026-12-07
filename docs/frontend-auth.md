@@ -393,7 +393,6 @@ KEYCLOAK_JWKS_URL=http://127.0.0.1:8082/auth/realms/tidi/protocol/openid-connect
 - [ ] `proxy_read_timeout`/`proxy_send_timeout` большие (долгие ответы).
 - [ ] Порты агентов (`8001/8002/8004/8007/8020/8011/8012`) не проксируются.
 - [ ] `X-Forwarded-For/Proto/Host/Port` проброшены и в master, и в Keycloak.
-- [ ] TLS (когда появится домен) — на nginx, не на Keycloak.
 
 ---
 

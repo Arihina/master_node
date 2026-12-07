@@ -80,14 +80,15 @@ tests/
 │   ├── client.py       единая точка входа: live HTTP или приложение в процессе
 │   └── base.py         MasterTestCase + AgentContractTests
 ├── test_master.py               мастер: модели, роутинг, формы, auth, ошибки, проброс
-├── test_internal_auth.py         токены master→агент, X-Request-Id, fail-closed
+├── test_auth.py                 JWT Keycloak, dev_header, роли
+├── test_internal_auth.py        токены master→агент, X-Request-Id, fail-closed
+├── test_logging.py              JSON-формат, редакция секретов, access-лог, контекст
 ├── test_no_eager_embedder.py    регрессия: импорт main не грузит эмбеддер
 ├── test_routing.py              MasterRouter отдельно, без HTTP
 ├── test_agent_epoz.py           RAG по закупкам
 ├── test_agent_tech_rag.py       RAG по техдокументации
 ├── test_agent_slave_chat.py     общий чат (id "chat")
-├── test_agent_document_chat.py  документы + /v1/files
-└── test_agent_ocr.py            OCR — вне OpenAI-контракта, намеренно
+└── test_agent_document_chat.py  документы + /v1/files
 ```
 
 ### Почему общий контракт вынесен в миксин
@@ -148,8 +149,14 @@ env и secret-файла, приоритет файла, fail-closed старт 
 значениях OpenAI, вопрос по документу в обеих формах, отказ на инлайновое
 вложение с подсказкой, маршрутизация запроса с вложением.
 
-**ocr** — capability-ручка, отсутствие `/ocr` у остальных агентов, отказ обеих
-форм и отсутствие в списке моделей.
+**rag_ingestion** — capability `ingest` без `contract_forms`: не попадает в
+`/v1/models`, не участвует в авто-роутинге, но доступен через catch-all
+`/agents/rag_ingestion/v1/platform/...`.
+
+**Логирование** — одна строка JSON с обязательными полями, редактирование
+секретов (`token`/`authorization`/`password`, `Bearer …`), access-лог
+`event="http.request"` с `request_id`/`user_id`/`agent_id`/`status`/
+`duration_ms`/`bytes_out`, отсутствие токенов в логах.
 
 ## Проверка самих тестов
 

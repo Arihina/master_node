@@ -70,7 +70,7 @@ KEYCLOAK_VERIFY_TLS=true           # false только для HTTP-контур
 
 Роли и матрица прав вынесены отдельно: [docs/roles.md](roles.md).
 
-## Внутренняя аутентификация master → агент (этап 1)
+## Внутренняя аутентификация master → агент
 
 Отдельный trust domain, не связанный с Keycloak: агент не видит JWT и не
 ходит в Keycloak, он должен убедиться только в одном — запрос пришёл от
@@ -143,28 +143,38 @@ python -c 'import secrets; print(secrets.token_hex(32))'
 ```
 
 Ротация: заменить значение в secret-файле (или env) и перезапустить master и
-агента. Пока агент не проверяет токен (этап 1 в агентах не внедрён), смена
-секрета на стороне master безопасна.
+агента — агенты проверяют токен, поэтому без перезапуска агента новый секрет
+не подхватится.
 
 ### Логи
 
-При `LOG_LEVEL=INFO` master пишет access-строку вида:
+При `LOG_LEVEL=INFO` master пишет по одной JSON-строке на событие
+(access, вызов агента, решение роутера). Пример access-записи:
 
-```
-request_id=... method=POST path=/v1/chat/completions status=200 user_id=... duration_ms=...
+```json
+{"ts":"…","level":"info","service":"master","event":"http.request",
+ "request_id":"…","method":"POST","path":"/v1/chat/completions",
+ "status":200,"duration_ms":812.4,"user_id":"…","agent_id":"epoz"}
 ```
 
 `user_id` появляется только после успешной проверки пользователя. Значения
-`X-Internal-Token`, `Authorization` и тела запросов в лог не пишутся. Для
-отладки не включайте DEBUG для `httpx`/`httpcore` в prod: они логируют
-заголовки запросов.
+`X-Internal-Token`, `Authorization` и тела запросов в лог не пишутся. Формат
+и сбор описаны в [logging.md](logging.md). Для отладки не включайте DEBUG
+для `httpx`/`httpcore` в prod: они логируют заголовки запросов.
 
 ### Статус на стороне агентов
 
-В этом репозитории реализована только master-часть: master уже умеет
-отправлять `X-Internal-Token` и `X-Request-Id`, но агенты пока не проверяют
-заголовок. Требования к агентам и порядок раскатки —
-[docs/agent-side-changes.md](agent-side-changes.md).
+Реализовано и оттестировано на всех шести агентах: каждый проверяет
+`X-Internal-Token` (fail-closed в `ENV=prod`), валидирует `X-User-Id` как
+UUID и скоупит данные по нему. Роли агенты не проверяют — это политика
+master.
+
+Прямой вызов агента без токена или с неверным токеном → `401`; через master
+→ обычный ответ. `X-Request-Id` доходит до логов агента и склеивает цепочку
+(см. [logging.md](logging.md)).
+
+Следующий этап — подписанный `X-Master-Assertion` вместо статического
+токена; service-identity и контейнерная изоляция — в [plan.md](plan.md).
 
 ## Как получить JWT для проверки
 

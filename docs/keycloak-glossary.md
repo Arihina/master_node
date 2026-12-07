@@ -27,7 +27,7 @@
 | **Authorization Code flow** (standard flow) | Браузер → логин Keycloak → `code` → обмен на токены. | основной путь фронта |
 | **PKCE** | Защита code flow для public-клиентов: `code_verifier` + `code_challenge` (S256). | включён |
 | **Implicit flow** | Устаревший flow, токен сразу в URL. | выключен |
-| **Direct Access Grants** (ROPC) | Логин+пароль прямо в `/token`, без браузера. | только для отладки |
+| **Direct Access Grants** (ROPC) | Логин+пароль прямо в `/token`, без браузера. | выключены на `master-node` |
 | **Client Credentials / service account** | Клиент ходит от своего имени, без пользователя. | выключено |
 | **Refresh token** | Обмен на новый access token без повторного логина. | есть в ответе `/token` |
 | **Offline access** | Scope `offline_access` — долгоживущий refresh вне SSO-сессии. | не включали |

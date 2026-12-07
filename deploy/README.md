@@ -1,12 +1,18 @@
 # Deploy: единая инфраструктура платформы
 
-Один `docker compose` поднимает общую инфраструктуру для master и всех агентов:
+Один `docker compose` поднимает общую инфраструктуру:
 
-- **Postgres** — один инстанс, базы всех агентов + keycloak;
-- **Qdrant** — один инстанс (epoz и tech_rag);
+- **Postgres** — инстанс `5433`; на нём `keycloak` и `epoz_db`, плюс
+  `master_db` для режима `REGISTRY_BACKEND=postgres` (сейчас используется
+  `yaml`); `init-db.sh` заранее создаёт базы всех агентов;
+- **Qdrant** — инстанс `6336` для `epoz`;
 - **Keycloak** — IdP (realm `tidi`).
 
 Всё слушает только `127.0.0.1`, наружу ходит только nginx.
+
+> Часть агентов пока держит собственные Postgres на портах `5434–5438`.
+> Перевод всех на общий `5433` — план, см. [../docs/plan.md](../docs/plan.md)
+> («Консолидация Postgres»).
 
 ## Запуск
 
@@ -24,32 +30,25 @@ docker compose ps
 
 | Сервис | Хост-порт | Контейнер | Комментарий |
 |---|---|---|---|
-| Postgres | `127.0.0.1:5433` | 5432 | общий для агентов + keycloak |
-| Qdrant | `127.0.0.1:6336` | 6333 | общий для epoz + tech_rag |
+| Postgres | `127.0.0.1:5433` | 5432 | `keycloak`, `epoz_db`; `master_db` — для postgres-режима реестра; остальные базы созданы `init-db.sh` |
+| Qdrant | `127.0.0.1:6336` | 6333 | `epoz`, коллекция `rag_docs_hybrid` |
 | Keycloak | `127.0.0.1:8082` | 8080 | путь `/auth`, наружу через nginx |
 
-## Агент → база / Qdrant
+## Агент → база
 
-| Агент | БД (в Postgres 5433) | Qdrant |
+| Агент | Postgres | Комментарий |
 |---|---|---|
-| `master` (реестр агентов) | `master_db` | — |
-| `epoz` | `epoz_db` | 6336 |
-| `chat` (slave_chat) | `chat_db` | — |
-| `tech_rag` | `techdocs_rag_db` | 6336, коллекция `techdocs_hybrid` |
-| `document_chat` | `ocr_llm_db` | — |
-| `agentic_rag` | `agentic_rag` | — |
-| `rag_ingestion` | `rag_ingest` | — |
+| `master` | `5433/master_db` | если `REGISTRY_BACKEND=postgres`; сейчас реестр в `agents.yaml` |
+| `epoz` | `5433/epoz_db` | общий инстанс |
+| `chat` (slave_chat) | `5433/chat_db` | общий инстанс |
+| `tech_rag` | `5433/techdocs_rag_db` | общий инстанс; поиск — OpenSearch `techdocs`, не Qdrant |
+| `document_chat` | `5433/ocr_llm_db` | общий инстанс |
+| `rag_ingestion` | `5433/rag_ingest` | общий инстанс |
+| `agentic_rag` | `5433/agentic_rag` | общий инстанс |
 
-### Что поправить в конфигах агентов при переезде на общий Postgres
-
-Агенты сейчас держат свои отдельные порты. После консолидации в их `.env`
-должно быть:
-
-- всем: `DB_HOST=localhost`, `DB_PORT=5433` (вместо 5434/5435/5436/5437/5438);
-- `rag_ingestion`: `database_url` → `postgresql+asyncpg://rag:rag@localhost:5433/rag_ingest` (либо собрать из `DB_*`);
-- `agentic_rag`: `database_url` → `...@localhost:5433/agentic_rag`;
-- `tech_rag`: `QDRANT_PORT=6336` (было 6335), коллекция остаётся `techdocs_hybrid`;
-- `epoz`: `QDRANT_PORT=6336` (уже так).
+`init-db.sh` уже создаёт в общем Postgres базы `master_db`, `epoz_db`,
+`techdocs_rag_db`, `chat_db`, `ocr_llm_db`, `agentic_rag`, `rag_ingest`,
+`keycloak`.
 
 ## Keycloak
 

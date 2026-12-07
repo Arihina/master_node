@@ -4,13 +4,30 @@
 проксирует к нему запросы. Доступ к агентам — только через мастер. Мастер
 поддерживает **обе** формы OpenAI на входе — Chat Completions
 (`/v1/chat/completions`) и Responses (`/v1/responses`) — см. [Контракт
-агента](#контракт-агента). На текущем этапе все агенты — локальные сервисы
-на разных портах; разнородность транспорта спрятана за слоем адаптеров,
-поэтому подключение агента с другим API не меняет мастер.
+агента](#контракт-агента). Агенты — сервисы на разных портах (часть уже в
+Docker); разнородность транспорта спрятана за слоем адаптеров, поэтому
+подключение агента с другим API не меняет мастер.
 
 Мастер **stateless**: не хранит чаты, сообщения и фидбэк — всё это живёт у
 агентов и скоупится по `X-User-Id`. Задача мастера — роутинг (`model: "auto"`),
 выбор адаптера и прозрачное проксирование.
+
+## Документация
+
+- [docs/logging.md](docs/logging.md) — логи: формат, события, сбор.
+- [docs/authentication.md](docs/authentication.md) — Keycloak и внутренняя
+  аутентификация master → агент.
+- [docs/roles.md](docs/roles.md) — роли и права.
+- [docs/admin-api.md](docs/admin-api.md) — админский API реестра и техкорпуса.
+- [docs/service-schemes.md](docs/service-schemes.md) — схемы взаимодействия
+  сервисов.
+- [docs/frontend-auth.md](docs/frontend-auth.md) — инструкция фронтенду.
+- [docs/keycloak-glossary.md](docs/keycloak-glossary.md) — термины Keycloak.
+- [docs/plan.md](docs/plan.md) — план развития (что ещё не реализовано).
+- [deploy/README.md](deploy/README.md),
+  [deploy/logging/README.md](deploy/logging/README.md),
+  [deploy/keycloak/README.md](deploy/keycloak/README.md) — развёртывание.
+- [tests/README.md](tests/README.md) — тесты.
 
 ## Архитектура
 
@@ -35,10 +52,10 @@
               └──────────────┘   └──────────────┘
 ```
 
-Мастер — единственная точка входа. Агенты сидят на localhost и доверяют
-заголовку `X-User-Id`, который проставляет мастер: он берётся из `sub`
-проверенного JWT, а не из заголовка клиента (клиентский `X-User-Id`
-игнорируется).
+Мастер — единственная точка входа. Агенты сидят на localhost и принимают
+запросы только с per-agent `X-Internal-Token`; пользователь приходит в
+`X-User-Id` из `sub` проверенного JWT, а не из заголовка клиента (клиентский
+`X-User-Id` игнорируется).
 
 Реестр агентов — не константа в коде: он лежит в `agents.yaml` и правится
 через `/admin/agents` на живом сервисе. `registry_service` применяет каждое
@@ -621,8 +638,8 @@ agents:
 ```
 
 `version` — монотонный счётчик применённых изменений. Сейчас нужен для
-отладки и как ключ кэша роутинга; при переходе на мультиинстанс именно на нём
-будет строиться синхронизация (LISTEN/NOTIFY или poll по версии в БД).
+отладки и как ключ кэша роутинга. Синхронизация между инстансами master —
+план, см. [docs/plan.md](docs/plan.md).
 
 `POST /admin/registry/reload` оставлен несмотря на наличие CRUD — это путь,
 когда хранилище изменилось мимо API (yaml приехал с git-деплоем, либо таблица
@@ -647,10 +664,10 @@ agents:
 удаления получит `404` на следующем же сообщении. Для временного вывода
 агента правильный инструмент — `PATCH {"enabled": false}`.
 
-> На текущем этапе реально запущены **ЕПоЗ**, **slave_chat** (`id: "chat"`),
-> **document_chat**, **tech_rag**. Агентам, чьи сервисы не подняты,
-> имеет смысл выставить `enabled: false`, — иначе роутер может выбрать
-> агента без рабочего `url`.
+> В реестре шесть агентов: `epoz`, `chat`, `tech_rag`, `document_chat`,
+> `agentic_rag`, `rag_ingestion`; все `enabled: true`. Если сервис агента не
+> поднят, выставляйте `enabled: false` — иначе роутер выберет агента без
+> рабочего `url`.
 
 ## Конфигурация
 
@@ -690,6 +707,16 @@ Master шлёт каждому агенту `X-Internal-Token` (per-agent сек
 
 Подробности, генерация и ротация токенов —
 [docs/authentication.md](docs/authentication.md).
+
+### Логирование
+
+Master и все агенты пишут по одной JSON-строке на событие в stdout:
+`request_id`, `agent_id`, `user_id`, `status`, `duration_ms`, TTFT
+(`ttfb_ms`), решение роутера (`route.decision`). У `rag_ingestion` покрыт и
+RQ-воркер: `job_id`, `job.started/finished/failed`, `request_id` из
+поставившего задачу запроса. Сбор — Promtail → Loki → Grafana в
+[deploy/logging/](deploy/logging/README.md). Контракт записи, события и
+примеры запросов — [docs/logging.md](docs/logging.md).
 
 ## Аутентификация и роли
 
@@ -813,7 +840,7 @@ uvicorn main:app --host 127.0.0.1 --port 8000            # prod, без reload
 Модель эмбеддера грузится один раз на процесс и только при первом
 auto-роутинге: старт и `/v1/models` не занимают VRAM. При `--workers N`
 каждый воркер держит свою копию — для 16-гигабайтной карты с Ollama держите
-`EMBEDD_DEVICE=cpu` (см. `guides/embedder-double-load-fix.md`).
+`EMBEDD_DEVICE=cpu`.
 
 ## Заголовки: что ждёт Keycloak и master
 

@@ -83,9 +83,9 @@ curl -sf http://127.0.0.1:8082/auth/realms/tidi/.well-known/openid-configuration
 чужим данным она не даёт: скоупинг по `sub` остаётся в агентах.
 
 Регистрация самостоятельная (`registrationAllowed`) сейчас **включена** без
-верификации email и без SMTP — временно, для пилота. Позже её можно выключить
-в Realm settings → Login. Перед боевым использованием открытую регистрацию
-нужно усилить: SMTP + Email verified + защита от ботов (или invite-only).
+верификации email и без SMTP — режим пилота. Прод-харденинг (SMTP + Email
+verified + защита от ботов или invite-only, TLS) — в
+[plan.md](../../docs/plan.md), раздел «Keycloak: прод-готовность».
 
 ## Как получить JWT для проверки master (без фронтенда)
 

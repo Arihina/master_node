@@ -9,10 +9,12 @@
 |---|---|---|
 | `user` | валидный JWT (по умолчанию) | работа с диалогами и данными, только своими |
 | `admin` | роль `platform-admin` в JWT | реестр агентов, служебные ручки |
-| `service` | — | машинная identity (агент→агент). **Пока не реализована**, только в плане |
 
 `admin` наследует `user`: админ может всё то же, что пользователь, плюс админку.
 Отдельной роли «суперпользователь, который видит все данные» нет.
+
+> Машинная identity (роль `service`, агент→агент) пока не реализована —
+> см. [plan.md](plan.md), раздел «Service-identity».
 
 ## Откуда берутся роли
 
@@ -86,5 +88,5 @@ require_admin(...)               # авторизация: только admin, �
   переменные окружения.
 - [deploy/keycloak/README.md](../deploy/keycloak/README.md) — развёртывание
   Keycloak, создание пользователей.
-- [docs/agent-side-changes.md](agent-side-changes.md) — планы по изоляции
-  агентов и service-identity.
+- [docs/plan.md](plan.md) — планы по изоляции агентов, service-identity и
+  assertion.
