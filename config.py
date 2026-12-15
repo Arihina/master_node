@@ -104,6 +104,10 @@ class Settings(BaseSettings):
     # X-User-Id для локальной разработки и STUB-тестов.
     auth_mode: str = "keycloak"
     keycloak_issuer: str = ""
+    # Дополнительные issuer'ы того же Keycloak, которые master считает
+    # доверенными (например, https-вход для веба на отдельном порту).
+    # Через запятую или JSON-список. keycloak_issuer добавляется к ним сам.
+    keycloak_issuers: str = ""
     keycloak_jwks_url: str = ""
     keycloak_audience: str = "master-node"
     keycloak_client_id: str = "master-node"
@@ -202,6 +206,33 @@ class Settings(BaseSettings):
         if isinstance(v, str):
             return [a.strip() for a in v.split(",") if a.strip()]
         return v
+
+    @staticmethod
+    def _parse_issuer_list(raw: str) -> list[str]:
+        """«issuer1,issuer2» или JSON-список ["issuer1","issuer2"] -> список."""
+        raw = (raw or "").strip()
+        if not raw:
+            return []
+        if raw.startswith("["):
+            try:
+                data = json.loads(raw)
+            except json.JSONDecodeError:
+                data = [x.strip() for x in raw.strip("[]").split(",") if x.strip()]
+            if isinstance(data, list):
+                return [str(x).strip() for x in data if str(x).strip()]
+            return []
+        return [x.strip() for x in raw.split(",") if x.strip()]
+
+    @property
+    def accepted_issuers(self) -> list[str]:
+        """Все issuer'ы, которые master принимает при валидации JWT."""
+        result = []
+        if self.keycloak_issuer:
+            result.append(self.keycloak_issuer)
+        for issuer in self._parse_issuer_list(self.keycloak_issuers):
+            if issuer and issuer not in result:
+                result.append(issuer)
+        return result
 
     agents_file: str = "agents.yaml"
 

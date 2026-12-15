@@ -163,7 +163,7 @@ async def _verify_token(token: str) -> dict:
             key=key,
             algorithms=settings.keycloak_algorithms,
             audience=settings.keycloak_audience,
-            issuer=settings.keycloak_issuer,
+            issuer=settings.accepted_issuers,
             options={"require": ["exp", "iat", "sub", "iss", "aud"]},
             leeway=settings.keycloak_leeway,
         )
