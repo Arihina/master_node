@@ -61,6 +61,9 @@ services:
       KC_HOSTNAME_STRICT: "false"
       KC_HOSTNAME_STRICT_HTTPS: "false"
       # nginx отдаёт Keycloak по пути /auth/ на внешнем порту
+      # issuer НЕ фиксируем: он строится из X-Forwarded-* (два входа — веб
+      # https и мобилка http — дают два issuer'а, master принимает оба через
+      # KEYCLOAK_ISSUERS).
       KC_HTTP_RELATIVE_PATH: /auth
       KC_PROXY_HEADERS: xforwarded
 
