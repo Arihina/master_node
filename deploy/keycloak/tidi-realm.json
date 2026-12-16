@@ -1,6 +1,7 @@
 {
   "realm": "tidi",
   "enabled": true,
+  "sslRequired": "none",
   "registrationAllowed": true,
   "verifyEmail": false,
   "loginWithEmailAllowed": true,
@@ -26,17 +27,17 @@
       "redirectUris": [
         "http://localhost:3000/*",
         "http://127.0.0.1:3000/*",
-        "http://${PUBLIC_IP}:8005/auth/callback",
+        "https://${PUBLIC_IP}:8013/callback",
         "ru.tidi.assistant:/oauth2redirect"
       ],
       "webOrigins": [
         "http://localhost:3000",
         "http://127.0.0.1:3000",
-        "http://${PUBLIC_IP}:8005"
+        "https://${PUBLIC_IP}:8013"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "http://localhost:3000/*##http://127.0.0.1:3000/*"
+        "post.logout.redirect.uris": "http://localhost:3000/*##http://127.0.0.1:3000/*##https://${PUBLIC_IP}:8013/*##ru.tidi.assistant:/oauth2redirect"
       },
       "protocolMappers": [
         {
