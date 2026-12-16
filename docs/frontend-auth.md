@@ -27,20 +27,49 @@ JWT по Authorization Code + PKCE и дальше ходит с ним в maste
 
 ## 2. URL-ы
 
-### 2.1. Контракт текущего контура (HTTP, белый IP, без домена)
+### 2.1. Контракт текущего контура (HTTPS, HTTP)
 
-Это фиксированные значения, которые фронт использует **как есть**. `<ПУБЛИЧНЫЙ_IP>`
-— белый IP сервера (без `http://`).
+Один и тот же стек отдаётся наружу двумя входами nginx:
+
+- `https://<ПУБЛИЧНЫЙ_IP>:8013` (самоподписанный сертификат);
+- `http://<ПУБЛИЧНЫЙ_IP>:8005` (без TLS).
+
+`<ПУБЛИЧНЫЙ_IP>` — белый IP сервера (без схемы). Значения фиксированные,
+фронт использует их **как есть**.
+
+#### Веб (HTTPS, порт 8013)
+
+| Что | Значение |
+|---|---|
+| OIDC authority | `https://<ПУБЛИЧНЫЙ_IP>:8013/auth/realms/tidi` |
+| API base URL | `https://<ПУБЛИЧНЫЙ_IP>:8013/api` |
+| Web redirect URI | `https://<ПУБЛИЧНЫЙ_IP>:8013/callback` |
+| Web origin | `https://<ПУБЛИЧНЫЙ_IP>:8013` |
+| client_id | `master-node` |
+| scope | `openid profile email` |
+
+Веб ходит **только** по HTTPS: на plain-HTTP origin (`http://IP:…`) в браузере
+нет `crypto.subtle`, и PKCE (`oidc-client-ts`/`keycloak-js`) падает. Поэтому
+`http://…:8005/` в браузере использовать нельзя.
+
+#### Мобилка (HTTP, порт 8005)
 
 | Что | Значение |
 |---|---|
 | OIDC authority | `http://<ПУБЛИЧНЫЙ_IP>:8005/auth/realms/tidi` |
-| client_id | `master-node` |
-| scope | `openid profile email` |
 | API base URL | `http://<ПУБЛИЧНЫЙ_IP>:8005/api` |
-| Web redirect URI | `http://<ПУБЛИЧНЫЙ_IP>:8005/auth/callback` |
-| Web origin | `http://<ПУБЛИЧНЫЙ_IP>:8005` |
 | Mobile redirect URI | `ru.tidi.assistant:/oauth2redirect` |
+
+#### Issuer
+
+Keycloak строит `issuer` из того, через какой вход пришёл запрос, поэтому
+токены имеют **два разных `iss`**:
+
+- веб → `https://<ПУБЛИЧНЫЙ_IP>:8013/auth/realms/tidi`;
+- мобильное приложение → `http://<ПУБЛИЧНЫЙ_IP>:8005/auth/realms/tidi`.
+
+Master принимает оба (см. `KEYCLOAK_ISSUERS` в
+[authentication.md](authentication.md)).
 
 Эти же redirect URI / web origin зарегистрированы в клиенте `master-node`
 (в `tidi-realm.json` через `${PUBLIC_IP}`). Использовать ровно эти строки.
@@ -82,7 +111,7 @@ JWT по Authorization Code + PKCE и дальше ходит с ним в maste
 выдаётся **автоматически**: он входит в дефолтную роль `default-roles-tidi`
 (`defaultRoles` в `tidi-realm.json`), которую получает каждый новый
 пользователь. `platform-admin` автоматически не выдаётся — только вручную
-(см. §8 и [docs/admin-api.md](admin-api.md)).
+(см. §7 и [docs/admin-api.md](admin-api.md)).
 
 Realm settings → **Login**:
 
@@ -126,7 +155,9 @@ Realm settings → **Login**:
 ### 4.2. Реализация
 
 Логин и обмен кода — по шагам из 4.1, это стандартный Authorization Code +
-PKCE (S256). Для типовых клиентов подходят библиотеки из раздела 6.2, которые делают PKCE и refresh автоматически.
+PKCE (S256). Для типовых клиентов подходят готовые OIDC-библиотеки
+(oidc-client-ts / keycloak-js для SPA, AppAuth для мобильных) — они делают
+PKCE и refresh автоматически.
 
 ### 4.3. Refresh
 
@@ -169,7 +200,7 @@ Access token живёт 12 часов (значение `accessTokenLifespan` в
   (зарегистрирована в клиенте `master-node`).
 - Токены — в **Keychain (iOS)** / **EncryptedSharedPreferences или Keystore
   (Android)**, не в обычных настройках.
-- Все запросы — по HTTPS.
+- Запросы — по HTTP на `http://<ПУБЛИЧНЫЙ_IP>:8005`
 - При `401` — refresh; если refresh не удался — logout и повторный логин.
 
 ### 5.2. Redirect URI
@@ -186,18 +217,39 @@ ru.tidi.assistant:/oauth2redirect
 (`ru.tidi.assistant://oauth2redirect`) — регистрируйте и используйте именно
 тот вариант с `//`.
 
+### 5.3. Logout (мобильное)
+
+Правильный logout — через end-session endpoint Keycloak, чтобы завершить
+SSO-сессию, а не просто удалить локальные токены.
+
+1. Приложение сохраняет **ID token** (не только access token) — он нужен как
+   `id_token_hint`.
+2. Открыть в браузере/CustomTab:
+
+   ```
+   {authority}/protocol/openid-connect/logout?id_token_hint=<ID_TOKEN>&post_logout_redirect_uri=ru.tidi.assistant%3A%2Foauth2redirect
+   ```
+
+3. Keycloak завершает сессию и редиректит на `ru.tidi.assistant:/oauth2redirect`.
+4. Приложение ловит этот deep link (он придёт **без** `code`), очищает
+   локальные токены и показывает экран логина.
+
+`post_logout_redirect_uri` уже зарегистрирован в `post.logout.redirect.uris`
+клиента. Всегда передавайте `id_token_hint` — без него Keycloak покажет
+страницу подтверждения «выйти?».
+
 ---
 
 ## 6. Работа с master API
 
-Base URL — `https://app.example.com/api` (через nginx). Заголовки:
+Base URL — `http://<ПУБЛИЧНЫЙ_IP>:8005/api` (через nginx). Заголовки:
 
 ```
 Authorization: Bearer <access_token>
 Content-Type: application/json
 ```
 
-### 7.1. Эндпоинты
+### 6.1. Эндпоинты
 
 | Метод | Путь (через nginx) | Назначение |
 |---|---|---|
@@ -214,7 +266,7 @@ Content-Type: application/json
 `agent_id` — это `id` агента из `/api/v1/models` (например, `epoz`, `chat`,
 `tech_rag`, `document_chat`, `agentic_rag`).
 
-### 7.2. Новый чат с автороутингом
+### 6.2. Новый чат с автороутингом
 
 Последовательность запросов:
 
@@ -224,12 +276,12 @@ Content-Type: application/json
 3. `POST /v1/chat/completions` с `model: <agent>`, `conversation_id: <id>`
    и `messages`.
 
-### 7.3. Stateless-вариант
+### 6.3. Stateless-вариант
 
 Если история не нужна — `POST /v1/chat/completions` с `model: "auto"` и
 `messages`, без `conversation_id`. Кто ответил — поле `model` в ответе.
 
-### 7.4. Стрим (SSE)
+### 6.4. Стрим (SSE)
 
 В теле запроса `"stream": true`. `EventSource` не подходит — он не передаёт
 `Authorization`, поэтому нужен `fetch` + `ReadableStream`: разбирайте события
@@ -237,7 +289,7 @@ Content-Type: application/json
 
 Nginx должен быть настроен с `proxy_buffering off`, иначе стрим «залипнет».
 
-### 7.5. Ошибки
+### 6.5. Ошибки
 
 Формат:
 
@@ -255,7 +307,7 @@ Nginx должен быть настроен с `proxy_buffering off`, инач�
 
 ---
 
-## 8. Роли в UI
+## 7. Роли в UI
 
 - `platform-admin` — показывать админ-раздел (управление реестром агентов).
 - `platform-user` — обычный пользователь.
@@ -269,9 +321,9 @@ Nginx должен быть настроен с `proxy_buffering off`, инач�
 
 ---
 
-## 9. Nginx
+## 8. Nginx
 
-### 9.1. Текущая схема
+### 8.1. Текущая схема
 
 Сейчас nginx на порту `8005` проксирует `/api/` на master `127.0.0.1:8111`.
 Этого достаточно для API, но **не для логина**: фронту нужен Keycloak.
@@ -310,13 +362,21 @@ server {
 
 Дальше итоговая схема для текущего контура (HTTP, белый IP, без домена).
 
-### 9.2. Итоговая схема (один порт, отдельный порт для Keycloak НЕ нужен)
+### 8.2. Итоговая схема (два входа: HTTP, HTTPS)
 
-Всё на одном nginx-порту `8005`:
+Один стек, два `server`-блока nginx, оба проксируют на те же бэкенды:
+
+- **`8005` (HTTP)** — мобилка: `/api/` + `/auth/` (и SPA, но в браузере им не
+  пользоваться — см. §2.1);
+- **`8013` (HTTPS, самоподписанный серт)** — веб: `/api/` + `/auth/` + SPA.
+
+Роутинг одинаковый:
 
 - `/api/` → master `127.0.0.1:8111`;
 - `/auth/` → Keycloak `127.0.0.1:8082`;
 - `/` → SPA.
+
+Блок `8005` (HTTP):
 
 ```nginx
 server {
@@ -366,24 +426,88 @@ server {
 }
 ```
 
-Keycloak (compose) должен быть с относительным путём:
+Блок `8013` (HTTPS) — тот же роутинг плюс TLS и SPA-fallback:
+
+```nginx
+server {
+    listen 8013 ssl;
+    server_name _;
+
+    ssl_certificate     /etc/nginx/ssl/cert.pem;
+    ssl_certificate_key /etc/nginx/ssl/key.pem;
+
+    client_max_body_size 200m;
+
+    location /api/admin/ { return 404; }
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:8111/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Port $server_port;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_request_buffering off;
+        proxy_connect_timeout 60s;
+        proxy_send_timeout 3600s;
+        proxy_read_timeout 3600s;
+    }
+
+    location /auth/admin/ { return 404; }
+
+    location /auth/ {
+        proxy_pass http://127.0.0.1:8082;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $http_host;
+        proxy_set_header X-Forwarded-Port $server_port;
+    }
+
+    # SPA. /index.html обязателен: иначе 404 на /callback и рефреше SPA.
+    location / {
+        root /var/www/app;
+        try_files $uri $uri/ /index.html;
+    }
+}
+```
+
+Самоподписанный серт генерируется на сервере:
+
+```bash
+mkdir -p /etc/nginx/ssl
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
+  -keyout /etc/nginx/ssl/key.pem -out /etc/nginx/ssl/cert.pem \
+  -subj "/CN=<ПУБЛИЧНЫЙ_IP>"
+```
+
+Keycloak (compose/run) должен быть с относительным путём:
 
 ```env
 KC_HTTP_RELATIVE_PATH=/auth
 KC_PROXY_HEADERS=xforwarded
 ```
 
-Issuer = `http://<ПУБЛИЧНЫЙ_IP>:8005/auth/realms/tidi`. В `.env` master:
+Keycloak строит issuer из forwarded-заголовков, поэтому для веба он будет
+`https://<ПУБЛИЧНЫЙ_IP>:8013/auth/realms/tidi`, для мобилки —
+`http://<ПУБЛИЧНЫЙ_IP>:8005/auth/realms/tidi`. Master принимает оба. В `.env` master:
 
 ```env
 KEYCLOAK_ISSUER=http://<ПУБЛИЧНЫЙ_IP>:8005/auth/realms/tidi
+KEYCLOAK_ISSUERS=https://<ПУБЛИЧНЫЙ_IP>:8013/auth/realms/tidi
 KEYCLOAK_JWKS_URL=http://127.0.0.1:8082/auth/realms/tidi/protocol/openid-connect/certs
 ```
 
 > JWKS можно тянуть по внутреннему `127.0.0.1:8082`, но там тоже есть префикс
-> `/auth` из-за `KC_HTTP_RELATIVE_PATH`. `issuer` обязан быть публичным.
+> `/auth` из-за `KC_HTTP_RELATIVE_PATH`. `issuer`/`issuers` обязаны быть
+> публичными (теми, что реально попадают в `iss` токена).
 
-### 9.3. Чек-лист nginx
+### 8.3. Чек-лист nginx
 
 - [ ] `/api/` → `http://127.0.0.1:8111/` **со слэшем** в `proxy_pass`.
 - [ ] `/auth/` → `http://127.0.0.1:8082` **без слэша** (путь сохраняется).
@@ -393,10 +517,12 @@ KEYCLOAK_JWKS_URL=http://127.0.0.1:8082/auth/realms/tidi/protocol/openid-connect
 - [ ] `proxy_read_timeout`/`proxy_send_timeout` большие (долгие ответы).
 - [ ] Порты агентов (`8001/8002/8004/8007/8020/8011/8012`) не проксируются.
 - [ ] `X-Forwarded-For/Proto/Host/Port` проброшены и в master, и в Keycloak.
+- [ ] Веб-вход `8013` слушает `ssl`, `ssl_certificate`/`ssl_certificate_key` заданы, порт открыт в файрволе.
+- [ ] `try_files ... /index.html` в SPA-локации (иначе 404 на `/callback`).
 
 ---
 
-## 10. Частые ошибки
+## 9. Частые ошибки
 
 | Симптом | Причина |
 |---|---|
@@ -410,10 +536,12 @@ KEYCLOAK_JWKS_URL=http://127.0.0.1:8082/auth/realms/tidi/protocol/openid-connect
 | Токен «просрочен» через 5 минут | старый access token; перевыпустите (сейчас 12 ч) |
 | `EventSource` не работает | он не умеет `Authorization` — используйте `fetch` |
 | Логин редиректит на `localhost` | в клиенте не добавлен production redirect URI |
+| PKCE-логин падает на `http://IP:…` | на plain-HTTP origin нет `crypto.subtle` (WebCrypto) — веб должен работать по `https://…:8013` |
+| После редиректа на `/auth/callback` — 404/страница Keycloak | `/auth/*` проксируется в Keycloak; callback должен быть вне `/auth/` (например `/callback`) |
 
 ---
 
-## 11. Полезное для отладки
+## 10. Полезное для отладки
 
 - Discovery: `{authority}/.well-known/openid-configuration` — покажет все
   эндпоинты и `issuer`.

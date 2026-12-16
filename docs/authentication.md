@@ -44,6 +44,7 @@ Keycloak-режим:
 ```env
 AUTH_MODE=keycloak
 KEYCLOAK_ISSUER=http://127.0.0.1:8082/auth/realms/tidi
+KEYCLOAK_ISSUERS=https://<ПУБЛИЧНЫЙ_IP>:8013/auth/realms/tidi   # доп. issuer (веб)
 KEYCLOAK_JWKS_URL=http://127.0.0.1:8082/auth/realms/tidi/protocol/openid-connect/certs
 KEYCLOAK_AUDIENCE=master-node
 KEYCLOAK_CLIENT_ID=master-node
@@ -60,11 +61,20 @@ KEYCLOAK_HTTP_TIMEOUT=5.0          # секунды
 KEYCLOAK_VERIFY_TLS=true           # false только для HTTP-контура
 ```
 
-`KEYCLOAK_ISSUER` обязан совпадать с `iss` в токене. Keycloak запускается с
-`KC_HTTP_RELATIVE_PATH=/auth` (порт `8082`), поэтому issuer =
-`http://127.0.0.1:8082/auth/realms/tidi`; после перехода на HTTPS/nginx он
-сменится на `https://<домен>/auth/realms/tidi` — обновите `KEYCLOAK_ISSUER`
-и `KEYCLOAK_JWKS_URL` одновременно.
+`KEYCLOAK_ISSUER` (и опционально `KEYCLOAK_ISSUERS`) обязаны покрывать все
+значения `iss`, которые реально попадают в токены. Keycloak запускается с
+`KC_HTTP_RELATIVE_PATH=/auth` (порт `8082`) и строит issuer из forwarded-заголовков,
+поэтому на сервере их два:
+
+- (`http://<ПУБЛИЧНЫЙ_IP>:8005`) → `iss = http://<ПУБЛИЧНЫЙ_IP>:8005/auth/realms/tidi`;
+- (`https://<ПУБЛИЧНЫЙ_IP>:8013`) → `iss = https://<ПУБЛИЧНЫЙ_IP>:8013/auth/realms/tidi`.
+
+Master принимает оба: `KEYCLOAK_ISSUER` — основной, `KEYCLOAK_ISSUERS` —
+дополнительные (через запятую или JSON-список). `KEYCLOAK_ISSUER` автоматически
+добавляется к списку принятых. Локально issuer один — `http://127.0.0.1:8082/auth/realms/tidi`.
+
+HTTPS используется только на веб-входе nginx (`8013`); сами сервисы (master,
+Keycloak, агенты) остаются на loopback-HTTP.
 
 ## Роли
 

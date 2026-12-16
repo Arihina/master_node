@@ -54,8 +54,9 @@ docker compose ps
 
 Realm и пользователи — [keycloak/README.md](keycloak/README.md). Кратко:
 
-- админ-консоль: `http://127.0.0.1:8082/auth/admin/`;
-- OIDC authority наружу: `http://<PUBLIC_IP>:8005/auth/realms/tidi`.
+- админ-консоль: `http://127.0.0.1:8082/auth/admin/` (наружу закрыта, см. nginx);
+- OIDC authority наружу: `https://<PUBLIC_IP>:8013/auth/realms/tidi`,
+  `http://<PUBLIC_IP>:8005/auth/realms/tidi`.
 
 ## Остановка и данные
 

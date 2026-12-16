@@ -16,12 +16,11 @@
 ## 0. Общая картина
 
 ```
- браузер / SPA
-    │  Authorization: Bearer <JWT>
-    ▼
- nginx :8005
-    ├── /auth/ ──▶ Keycloak :8082 ──▶ Postgres (keycloak)
-    └── /api/  ──▶ master :8111
+ браузер / SPA (веб) ──https──▶ nginx :8013 ─┐
+ мобилка              ──http──▶ nginx :8005 ─┤  Authorization: Bearer <JWT>
+                                              ▼
+                                     ┌── /auth/ ──▶ Keycloak :8082 ──▶ Postgres (keycloak)
+                                     └── /api/  ──▶ master :8111
                      │  X-Internal-Token (per-agent) + X-User-Id
                      ├──▶ epoz            :8001
                      ├──▶ chat            :8002
@@ -69,7 +68,7 @@
 Не хранит чаты и сообщения. Его работа — выбрать агента и проксировать.
 
 ```
- SPA ──JWT──▶ nginx ──▶ master :8111
+ SPA ──JWT──▶ nginx :8013 (https) / :8005 (http) ──▶ master :8111
                           │
                           ├─ routing/embedding  ┄▶ bge-m3 (локально)
                           ├─ routing/llm        ┄▶ Ollama :11434
@@ -109,7 +108,7 @@
 ```
  master ──X-Internal-Token + X-User-Id──▶ chat :8002
                                           │
-                                          ├─ Postgres :5434/chat_db ┄▶ чаты, сообщения, фидбэк
+                                          ├─ Postgres :5433/chat_db ┄▶ чаты, сообщения, фидбэк
                                           └─ Ollama :11434 ┄▶ генерация
 ```
 
@@ -236,7 +235,8 @@ RAG по общему техническому корпусу. **Read-only**: н
 
 | Сервис | Порт | БД | Хранилище/индекс |
 |---|---|---|---|
-| nginx | 8005 | — | — |
+| nginx (HTTPS) | 8013 | — | — |
+| nginx (HTTP) | 8005 | — | — |
 | Keycloak | 8082 | Postgres/keycloak | realm `tidi` |
 | master | 8000 (сервер 8111) | Postgres `5433/master_db` (опц.) | `agents.yaml` или таблица `agents` |
 | epoz | 8001 | `5433/epoz_db` | Qdrant `6336/rag_docs_hybrid` |
