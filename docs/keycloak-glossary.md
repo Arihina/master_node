@@ -63,7 +63,7 @@
 | **Brute force detection** | Блокировка после серии неудачных логинов. | включена |
 | **Email verification** | Требовать подтверждение email. | выключена |
 | **Registration** | Самостоятельная регистрация. | **включена** (пилот, без Verify email) |
-| **Default role** | Роль, автоматически выдаваемая каждому новому пользователю. | `default-roles-tidi`, включает `platform-user` (`defaultRoles`) |
+| **Default role** | Роль, автоматически выдаваемая каждому новому пользователю. | `default-roles-tidi`, включает `platform-user` (`defaultRole`) |
 | **Identity provider** | Внешний IdP (Google, Microsoft и т.п.). | не используем |
 | **User federation** | Подключение LDAP/AD. | не используем |
 | **Authentication flow** | Сценарий логина (browser flow, direct grant flow). | дефолтные |

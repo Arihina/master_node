@@ -56,9 +56,21 @@
       ]
     }
   ],
-  "defaultRoles": ["platform-user"],
+  "defaultRole": {
+    "name": "default-roles-tidi",
+    "composite": true,
+    "clientRole": false,
+    "containerId": "tidi"
+  },
   "roles": {
     "realm": [
+      {
+        "name": "default-roles-tidi",
+        "composite": true,
+        "composites": {
+          "realm": ["platform-user"]
+        }
+      },
       {
         "name": "platform-user",
         "description": "Обычный пользователь платформы"

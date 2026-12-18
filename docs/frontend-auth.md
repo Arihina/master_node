@@ -108,10 +108,10 @@ Master принимает оба (см. `KEYCLOAK_ISSUERS` в
 (два аккаунта с одной почтой нельзя) и `editUsernameAllowed: false`.
 
 Новый пользователь сразу `enabled` и может логиниться. `platform-user`
-выдаётся **автоматически**: он входит в дефолтную роль `default-roles-tidi`
-(`defaultRoles` в `tidi-realm.json`), которую получает каждый новый
-пользователь. `platform-admin` автоматически не выдаётся — только вручную
-(см. §7 и [docs/admin-api.md](admin-api.md)).
+выдаётся **автоматически**: он входит в composite дефолтной роли
+`default-roles-tidi` (поле `defaultRole` + composite в `tidi-realm.json`),
+которую получает каждый новый пользователь. `platform-admin` автоматически не
+выдаётся — только вручную (см. §7 и [docs/admin-api.md](admin-api.md)).
 
 Realm settings → **Login**:
 
